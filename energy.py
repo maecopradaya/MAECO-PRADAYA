@@ -1,7 +1,7 @@
 import pandas as pd
 
 
-def hitung_batas_watt(kapasitas_va, faktor_daya, margin_aman=0.90):
+def hitung_batas_watt(kapasitas_va, faktor_daya=0.85, margin_aman=0.90):
     return int(kapasitas_va * faktor_daya * margin_aman)
 
 
@@ -21,12 +21,8 @@ def buat_profil_beban(hasil, jam_mulai, jam_selesai):
 
 
 def buat_profil_baseline_tanpa_optimasi(df_ops, jam_mulai, jam_selesai):
-    """
-    Simulasi kondisi bengkel konvensional (tanpa penjadwalan MAECO):
-    pekerja cenderung menyalakan pemanas/mesin secara paralel di awal shift.
-    """
     if df_ops is None or df_ops.empty:
-        return pd.DataFrame(columns=["Waktu", "Daya Baseline (Watt)"])
+        return pd.DataFrame(columns=["Waktu", "Daya Tanpa Diatur (Watt)"])
 
     start = jam_mulai.hour * 60 + jam_mulai.minute
     finish = jam_selesai.hour * 60 + jam_selesai.minute
@@ -43,6 +39,6 @@ def buat_profil_baseline_tanpa_optimasi(df_ops, jam_mulai, jam_selesai):
         total_w = sum(w for s, e, w in sim_rows if s <= minute < e)
         rows.append({
             "Waktu": f"{minute // 60:02d}:{minute % 60:02d}",
-            "Daya Baseline (Watt)": int(total_w)
+            "Daya Tanpa Diatur (Watt)": int(total_w)
         })
     return pd.DataFrame(rows)

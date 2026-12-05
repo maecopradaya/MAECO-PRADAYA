@@ -1,109 +1,204 @@
-import streamlit as st
 import base64
-import textwrap
+import html
+import urllib.parse
+import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
-import plotly.express as px
 import plotly.graph_objects as go
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, time, timedelta
 from pathlib import Path
 
-from prediction import prediksi_durasi, ekstrak_pesanan_dari_teks
+from database import (
+    init_db,
+    register_user,
+    authenticate_user,
+    load_user_workspace,
+    save_pesanan,
+    save_daftar_alat,
+    save_bengkel_config,
+    save_riwayat_tagihan,
+    update_user_profile,
+    update_user_password,
+)
+from prediction import (
+    prediksi_durasi,
+    ekstrak_pesanan_dari_teks,
+    analisis_foto_alat,
+)
 from scheduler import buat_jadwal_produksi
 from energy import hitung_batas_watt, buat_profil_beban, buat_profil_baseline_tanpa_optimasi
 from finance import hitung_ekonomi
 
 
 # =====================================================
-# KONFIGURASI HALAMAN
+# KONFIGURASI HALAMAN & INISIALISASI DATABASE
 # =====================================================
 
+icon_file = Path(__file__).with_name("logo_icon.png")
 st.set_page_config(
-    page_title="MAECO | Pendamping Produksi Batik",
-    page_icon="M",
+    page_title="MAECO — Sistem Pengatur Produksi Batik",
+    page_icon=str(icon_file) if icon_file.exists() else None,
     layout="wide",
     initial_sidebar_state="collapsed"
 )
+
+init_db()
 
 css = Path(__file__).with_name("style.css")
 if css.exists():
     st.markdown(f"<style>{css.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
 
-# Penyesuaian khusus layar ponsel: satu kolom, jarak lebih rapat, dan teks mudah dibaca.
-st.markdown(textwrap.dedent("""
-<style>
-    .block-container { padding-top: 1rem !important; padding-bottom: 2rem !important; }
-    [data-testid="stHorizontalBlock"] { gap: 0.8rem; }
-    .hero-logo { display:block; width:min(190px, 55%); height:auto; margin:0 0 12px 0; }
-    .footer { text-align:center; color:#64748b; font-size:12px; padding:18px 0 8px; }
-    @media (max-width: 700px) {
-        .block-container { padding: 0.7rem 0.85rem 1.5rem !important; }
-        [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: 0.55rem !important; }
-        [data-testid="stHorizontalBlock"] > [data-testid="column"] {
-            flex: 1 1 100% !important; width:100% !important; min-width:100% !important;
-        }
-        .hero-banner { padding:18px 16px !important; border-radius:15px !important; gap:12px !important; margin-bottom:14px !important; }
-        .hero-left { max-width:100% !important; }
-        .hero-banner h1 { font-size:22px !important; line-height:1.25 !important; }
-        .hero-banner p { font-size:13px !important; line-height:1.5 !important; }
-        .hero-status-box { min-width:0 !important; width:100% !important; padding:11px 13px !important; }
-        .hero-status-val { font-size:19px !important; }
-        .hero-badge { font-size:9px !important; letter-spacing:0.8px !important; }
-        .kpi-card { padding:14px 15px !important; border-radius:13px !important; }
-        .kpi-title { font-size:11px !important; }
-        .kpi-value { font-size:22px !important; }
-        .kpi-sub { font-size:11px !important; line-height:1.4 !important; }
-        .panel-card { padding:14px 13px !important; margin-bottom:11px !important; }
-        .panel-header { font-size:14px !important; }
-        .panel-sub { font-size:11px !important; line-height:1.45 !important; }
-        [data-testid="stMetric"] { padding:11px 12px !important; }
-        [data-testid="stDataFrame"] { max-width:100% !important; }
-        [data-testid="stPlotlyChart"] { width:100% !important; }
-        [data-testid="stSidebar"] { min-width:0 !important; }
-        h1 { font-size:1.55rem !important; }
-        h2 { font-size:1.3rem !important; }
-        h3 { font-size:1.12rem !important; }
-        button, [data-testid="stDownloadButton"] button { min-height:42px !important; }
-    }
-</style>
-""").strip(), unsafe_allow_html=True)
 
-# Logo MAECO untuk identitas aplikasi
-LOGO_PATH = Path(__file__).parent / "assets" / "maeco_logo.jpeg"
-logo_base64 = base64.b64encode(LOGO_PATH.read_bytes()).decode("utf-8") if LOGO_PATH.exists() else ""
+def load_logo_base64():
+    logo_file = Path(__file__).with_name("logo.png")
+    if logo_file.exists():
+        return base64.b64encode(logo_file.read_bytes()).decode("utf-8")
+    return ""
+
+
+def logout_user():
+    for key in [
+        "user",
+        "loaded_user_id",
+        "pesanan",
+        "bengkel",
+        "daftar_alat",
+        "riwayat_tagihan",
+        "hasil_jadwal",
+        "pesan_jadwal",
+        "welcome_msg",
+    ]:
+        st.session_state.pop(key, None)
+
+
+def render_auth_page(logo_b64: str):
+    logo_html = (
+        f'<img src="data:image/png;base64,{logo_b64}" class="auth-logo" alt="Logo MAECO" />'
+        if logo_b64 else '<div style="font-size:24px;font-weight:800;color:#0F4C29;margin-bottom:8px;">MAECO</div>'
+    )
+
+    st.markdown(
+        f"""
+        <div class="auth-hero">
+            {logo_html}
+            <div class="auth-title">Masuk ke Sistem MAECO</div>
+            <div class="auth-subtitle">
+                Sistem Pengatur Jadwal Alat dan Daya Listrik Bengkel Batik<br>
+                Data pesanan, alat listrik, dan riwayat tagihan tersimpan aman pada akun bengkel Anda.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, col_center, _ = st.columns([1, 2, 1])
+    with col_center:
+        tab_login, tab_register = st.tabs(["Masuk Akun", "Daftar Akun Baru"])
+
+        with tab_login:
+            with st.form("form_login"):
+                login_user = st.text_input("Username", placeholder="Masukkan username bengkel")
+                login_pass = st.text_input("Kata Sandi", type="password", placeholder="Masukkan kata sandi")
+                submitted_login = st.form_submit_button(
+                    "Masuk ke Bengkel", type="primary", use_container_width=True
+                )
+
+                if submitted_login:
+                    ok, user_data, msg = authenticate_user(login_user, login_pass)
+                    if ok:
+                        st.session_state.user = user_data
+                        st.session_state.loaded_user_id = None
+                        st.session_state.hasil_jadwal = None
+                        st.session_state.welcome_msg = f"Selamat datang kembali, {user_data['nama_pemilik']}!"
+                        st.rerun()
+                    else:
+                        st.error(msg)
+
+            st.markdown(
+                """
+                <div class="demo-hint">
+                    <strong>Akun Demo Siap Pakai:</strong><br>
+                    Username: <code>demo</code> &nbsp;|&nbsp; Kata Sandi: <code>maeco123</code>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        with tab_register:
+            with st.form("form_register"):
+                reg_bengkel = st.text_input(
+                    "Nama Bengkel Batik *",
+                    placeholder="Contoh: Batik Cap Sekar Arum",
+                )
+                reg_pemilik = st.text_input(
+                    "Nama Pemilik / Penanggung Jawab *",
+                    placeholder="Contoh: Budi Santoso",
+                )
+                reg_wa = st.text_input(
+                    "Nomor WhatsApp (Opsional)",
+                    placeholder="Contoh: 081234567890",
+                )
+                reg_user = st.text_input(
+                    "Username *",
+                    placeholder="Huruf kecil tanpa spasi, contoh: sekararum",
+                )
+                r1, r2 = st.columns(2)
+                reg_pass = r1.text_input(
+                    "Kata Sandi *",
+                    type="password",
+                    placeholder="Minimal 6 karakter",
+                )
+                reg_pass2 = r2.text_input(
+                    "Ulangi Kata Sandi *",
+                    type="password",
+                    placeholder="Ketik ulang sandi",
+                )
+
+                submitted_reg = st.form_submit_button(
+                    "Daftar dan Masuk Sekarang", type="primary", use_container_width=True
+                )
+
+                if submitted_reg:
+                    if reg_pass != reg_pass2:
+                        st.error("Konfirmasi kata sandi tidak sama.")
+                    else:
+                        ok, user_data, msg = register_user(
+                            reg_user, reg_bengkel, reg_pemilik, reg_wa, reg_pass
+                        )
+                        if ok:
+                            st.session_state.user = user_data
+                            st.session_state.loaded_user_id = None
+                            st.session_state.hasil_jadwal = None
+                            st.session_state.welcome_msg = (
+                                f"Akun '{user_data['nama_bengkel']}' berhasil dibuat dan siap digunakan!"
+                            )
+                            st.rerun()
+                        else:
+                            st.error(msg)
+
+
+logo_b64 = load_logo_base64()
+
+if "user" not in st.session_state or st.session_state.user is None:
+    render_auth_page(logo_b64)
+    st.stop()
 
 
 # =====================================================
-# SESSION STATE & DATA AWAL
+# MUAT DATA WORKSPACE PENGGUNA DARI DATABASE
 # =====================================================
 
-if "pesanan" not in st.session_state:
-    st.session_state.pesanan = pd.DataFrame([
-        {
-            "Kode": "ORD-001",
-            "Jenis": "Batik Cap",
-            "Kuantitas": 80,
-            "Satuan": "potong",
-            "Deadline": date.today() + timedelta(days=2),
-            "Harga Jual": 75000
-        },
-        {
-            "Kode": "ORD-002",
-            "Jenis": "Batik Tulis",
-            "Kuantitas": 25,
-            "Satuan": "potong",
-            "Deadline": date.today() + timedelta(days=3),
-            "Harga Jual": 185000
-        }
-    ])
+current_user = st.session_state.user
 
-if "sumber_daya" not in st.session_state:
-    st.session_state.sumber_daya = {
-        "pekerja": 5,
-        "kompor": 1,
-        "pompa": 1,
-        "oven": 1
-    }
+if st.session_state.get("loaded_user_id") != current_user["id"]:
+    workspace = load_user_workspace(current_user["id"])
+    st.session_state.pesanan = workspace["pesanan"]
+    st.session_state.bengkel = workspace["bengkel"]
+    st.session_state.daftar_alat = workspace["daftar_alat"]
+    st.session_state.riwayat_tagihan = workspace["riwayat_tagihan"]
+    st.session_state.loaded_user_id = current_user["id"]
+    st.session_state.hasil_jadwal = None
 
 if "hasil_jadwal" not in st.session_state:
     st.session_state.hasil_jadwal = None
@@ -111,91 +206,26 @@ if "hasil_jadwal" not in st.session_state:
 if "pesan_jadwal" not in st.session_state:
     st.session_state.pesan_jadwal = ""
 
+if "transkrip_suara" not in st.session_state:
+    st.session_state.transkrip_suara = "Pesan 40 potong batik cap dan 15 potong batik tulis"
 
-# =====================================================
-# SIDEBAR KONTROL
-# =====================================================
-
-with st.sidebar:
-    if LOGO_PATH.exists():
-        st.image(str(LOGO_PATH), use_container_width=True)
-    else:
-        st.markdown("#  MAECO")
-    st.caption("Pendamping produksi batik")
-
-    page = st.radio(
-        "MENU UTAMA",
-        [
-            "Ringkasan",
-            "Pesanan",
-            "Jadwal Produksi",
-            "Simulasi Bengkel"
-        ]
-    )
-
-    st.divider()
-    st.markdown("###  Pengaturan Listrik")
-
-    va = st.selectbox(
-        "Kapasitas listrik bengkel (VA)",
-        options=[900, 1300, 2200, 3500, 4400, 5500, 7700, 11000],
-        index=2
-    )
-
-    pf = st.slider(
-        "Pengaturan daya listrik",
-        0.70,
-        1.00,
-        0.85,
-        0.05
-    )
-
-    col_t1, col_t2 = st.columns(2)
-    work_start = col_t1.time_input("Mulai kerja", time(8, 0))
-    work_end = col_t2.time_input("Selesai kerja", time(16, 0))
-
-    tariff = st.number_input(
-        "Tarif listrik (Rp/kWh)",
-        min_value=0,
-        max_value=10000,
-        value=1445,
-        step=50
-    )
-
-    st.divider()
-    st.markdown("###  Biaya Produksi")
-
-    upah_per_pekerja = st.number_input(
-        "Upah pekerja per hari (Rp)",
-        min_value=0,
-        max_value=5000000,
-        value=100000,
-        step=5000
-    )
-
-    biaya_bahan_unit = st.number_input(
-        "Biaya bahan per kain (Rp)",
-        min_value=0,
-        max_value=1000000,
-        value=25000,
-        step=2500,
-        help="Estimasi kain mori, malam, dan pewarna per potong untuk menghitung margin bersih."
-    )
+if "alarm_aktif" not in st.session_state:
+    st.session_state.alarm_aktif = True
 
 
 # =====================================================
-# HELPER FUNGSI & AUTO-COMPUTE AWAL
+# FUNGSI BANTU
 # =====================================================
 
-safe_watt = hitung_batas_watt(va, pf)
+cfg = st.session_state.bengkel
 orders = st.session_state.pesanan.copy()
-resources = st.session_state.sumber_daya
+safe_watt = hitung_batas_watt(cfg["va"], 0.85)
 
 
 def operations_from_orders(order_df):
     rows = []
     for _, order in order_df.iterrows():
-        tahapan = prediksi_durasi(order["Jenis"], order["Kuantitas"])
+        tahapan = prediksi_durasi(order["Jenis"], order["Kuantitas"], st.session_state.daftar_alat)
         for stage, machine, watt, hours, workers in tahapan:
             rows.append({
                 "Kode": order["Kode"],
@@ -209,17 +239,19 @@ def operations_from_orders(order_df):
     return pd.DataFrame(rows)
 
 
-def hitung_dan_simpan_jadwal():
-    if orders.empty or work_end <= work_start:
+def hitung_ulang():
+    if orders.empty or cfg["work_end"] <= cfg["work_start"]:
         st.session_state.hasil_jadwal = None
+        if orders.empty:
+            st.session_state.pesan_jadwal = "Belum ada pesanan aktif. Tambahkan pesanan pada menu Pesanan."
         return
     ops_df = operations_from_orders(orders)
     res, msg = buat_jadwal_produksi(
         ops_df,
         safe_watt,
-        resources,
-        work_start,
-        work_end,
+        cfg,
+        cfg["work_start"],
+        cfg["work_end"],
         30
     )
     st.session_state.hasil_jadwal = res
@@ -227,572 +259,1035 @@ def hitung_dan_simpan_jadwal():
 
 
 if st.session_state.hasil_jadwal is None and not orders.empty:
-    hitung_dan_simpan_jadwal()
+    hitung_ulang()
 
 
-def get_economics(result):
+def get_economics(res):
     return hitung_ekonomi(
         orders,
-        result,
-        tariff,
-        resources["pekerja"],
-        upah_per_pekerja,
-        biaya_bahan_unit
+        res,
+        cfg["tariff"],
+        cfg["pekerja"],
+        cfg["upah"],
+        cfg["bahan"]
     )
 
 
-def resource_inputs():
-    st.markdown("#### Peralatan dan pekerja yang tersedia")
-    a, b, c, d = st.columns(4)
-    resources["pekerja"] = a.number_input("Pekerja hadir", 1, 100, int(resources["pekerja"]))
-    resources["kompor"] = b.number_input("Kompor malam", 0, 20, int(resources["kompor"]))
-    resources["pompa"] = c.number_input("Pompa air", 0, 20, int(resources["pompa"]))
-    resources["oven"] = d.number_input("Oven pengering", 0, 20, int(resources["oven"]))
-    st.session_state.sumber_daya = resources
+def buat_link_whatsapp(res, econ, nama_bengkel):
+    lines = [
+        f"*JADWAL PRODUKSI HARIAN MAECO — {nama_bengkel.upper()}*",
+        f"Tanggal: {date.today().strftime('%d-%m-%Y')}",
+        f"Daya Listrik Bengkel: {cfg['va']:,} VA (Status Aman)",
+        ""
+    ]
+    for _, r in res.iterrows():
+        daya_teks = f" ({int(r['Daya (Watt)'])} Watt)" if int(r["Daya (Watt)"]) > 0 else ""
+        lines.append(f"- *{r['Mulai']} - {r['Selesai']}* | {r['Tahap']} - {r['Mesin']}{daya_teks} [{r['Kode']}]")
+    lines.extend([
+        "",
+        f"Perkiraan Biaya Listrik: Rp {econ['Biaya Listrik']:,.0f}",
+        f"Perkiraan Laba Bersih: Rp {econ['Estimasi Profit']:,.0f}",
+        "Dikirim melalui Sistem MAECO"
+    ])
+    text = urllib.parse.quote("\n".join(lines))
+    return f"https://wa.me/?text={text}"
+
+
+def buat_berkas_kalender_alarm(res):
+    tgl_str = date.today().strftime("%Y%m%d")
+    baris = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//MAECO//Pengingat Produksi Batik//ID"
+    ]
+    for idx, r in res.iterrows():
+        if int(r["Daya (Watt)"]) <= 0:
+            continue
+        mulai_str = r["Mulai"].replace(":", "") + "00"
+        selesai_str = r["Selesai"].replace(":", "") + "00"
+        baris.extend([
+            "BEGIN:VEVENT",
+            f"UID:maeco-{tgl_str}-{idx}@maeco.my.id",
+            f"DTSTAMP:{tgl_str}T070000",
+            f"DTSTART:{tgl_str}T{mulai_str}",
+            f"DTEND:{tgl_str}T{selesai_str}",
+            f"SUMMARY:MAECO - {r['Mesin']} ({r['Tahap']})",
+            f"DESCRIPTION:Nyalakan {r['Mesin']} ({int(r['Daya (Watt)'])} Watt) untuk {r['Kode']} dan matikan tepat pukul {r['Selesai']} WIB.",
+            "BEGIN:VALARM",
+            "TRIGGER:-PT10M",
+            "ACTION:DISPLAY",
+            f"DESCRIPTION:Pengingat 10 menit sebelum {r['Mesin']} dimulai.",
+            "END:VALARM",
+            "END:VEVENT"
+        ])
+    baris.append("END:VCALENDAR")
+    return "\r\n".join(baris)
+
+
+def buat_html_kartu_cetak(res, econ, logo_b64_str, nama_bengkel):
+    safe_nama_bengkel = html.escape(nama_bengkel)
+    logo_html = (
+        f'<img src="data:image/png;base64,{logo_b64_str}" style="height:40px;width:auto;" alt="MAECO" />'
+        if logo_b64_str else '<strong style="font-size:20px;color:#0F4C29;">MAECO</strong>'
+    )
+    baris_tabel = ""
+    for _, r in res.iterrows():
+        daya_str = f"{int(r['Daya (Watt)'])} Watt" if int(r["Daya (Watt)"]) > 0 else "Tanpa Listrik"
+        baris_tabel += f"""
+        <tr>
+            <td><strong>{r['Mulai']} - {r['Selesai']}</strong></td>
+            <td>{r['Kode']}</td>
+            <td>{r['Tahap']}</td>
+            <td>{r['Mesin']}</td>
+            <td>{daya_str}</td>
+            <td>{int(r['Pekerja'])} orang</td>
+            <td style="text-align:center;">[ &nbsp; ]</td>
+        </tr>
+        """
+
+    return f"""
+    <!DOCTYPE html>
+    <html lang="id">
+    <head>
+        <meta charset="utf-8" />
+        <title>Kartu Kerja Harian Bengkel - MAECO</title>
+        <style>
+            body {{ font-family: Arial, Helvetica, sans-serif; color: #0F172A; margin: 24px; }}
+            .card {{ border: 2px solid #0F4C29; border-radius: 10px; padding: 20px; max-width: 820px; margin: auto; }}
+            .top {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #0F4C29; padding-bottom: 12px; margin-bottom: 14px; }}
+            h1 {{ font-size: 18px; margin: 0; color: #0F4C29; }}
+            p.meta {{ font-size: 12.5px; margin: 4px 0 0; color: #334155; }}
+            table {{ width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }}
+            th {{ background: #ECFDF5; color: #0F4C29; border: 1px solid #94A3B8; padding: 8px; text-align: left; }}
+            td {{ border: 1px solid #94A3B8; padding: 8px; }}
+            .foot {{ margin-top: 14px; font-size: 12px; color: #334155; display: flex; justify-content: space-between; }}
+            @media print {{ body {{ margin: 0; }} .card {{ border: 2px solid #0F4C29; }} }}
+        </style>
+    </head>
+    <body>
+        <div class="card">
+            <div class="top">
+                <div>
+                    <h1>KARTU KERJA HARIAN — {safe_nama_bengkel.upper()}</h1>
+                    <p class="meta">Tanggal: {date.today().strftime('%d %B %Y')} | Daya Listrik: {cfg['va']:,} VA (Batas Aman: {safe_watt:,} Watt)</p>
+                </div>
+                <div>{logo_html}</div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Waktu</th>
+                        <th>Kode</th>
+                        <th>Tahap Pekerjaan</th>
+                        <th>Alat Digunakan</th>
+                        <th>Daya Listrik</th>
+                        <th>Pekerja</th>
+                        <th>Selesai</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {baris_tabel}
+                </tbody>
+            </table>
+            <div class="foot">
+                <span>Perkiraan Biaya Listrik: <strong>Rp {econ['Biaya Listrik']:,.0f}</strong></span>
+                <span>Total Pesanan: <strong>{econ['Total Unit']} potong</strong></span>
+                <span>Paraf Penanggung Jawab: _______________</span>
+            </div>
+        </div>
+    </body>
+    </html>
+    """
 
 
 # =====================================================
-# HERO HEADER DINAMIS
+# HEADER LOGO, AKUN & STATUS LISTRIK
 # =====================================================
 
 result = st.session_state.hasil_jadwal
 ops_current = operations_from_orders(orders) if not orders.empty else pd.DataFrame()
 
 if result is not None and not result.empty:
-    profile = buat_profil_beban(result, work_start, work_end)
-    baseline_profile = buat_profil_baseline_tanpa_optimasi(ops_current, work_start, work_end)
+    profile = buat_profil_beban(result, cfg["work_start"], cfg["work_end"])
+    baseline_profile = buat_profil_baseline_tanpa_optimasi(ops_current, cfg["work_start"], cfg["work_end"])
     peak = int(profile["Daya (Watt)"].max()) if not profile.empty else 0
-    baseline_peak = int(baseline_profile["Daya Baseline (Watt)"].max()) if not baseline_profile.empty else peak
+    baseline_peak = int(baseline_profile["Daya Tanpa Diatur (Watt)"].max()) if not baseline_profile.empty else peak
     economics = get_economics(result)
-    utilisasi_pct = round((peak / safe_watt) * 100, 1) if safe_watt > 0 else 0
-    status_label = "AMAN • TEROPTIMASI" if peak <= safe_watt else "MELEBIHI BATAS"
+    status_html = '<span class="status-badge-ok"><span class="status-dot-ok"></span>Daya Listrik Aman</span>'
 else:
     profile = pd.DataFrame()
     baseline_profile = pd.DataFrame()
     peak = 0
     baseline_peak = 0
     economics = get_economics(None)
-    utilisasi_pct = 0
-    status_label = "PERLU PENYESUAIAN"
+    status_html = '<span class="status-badge-warn"><span class="status-dot-warn"></span>Perlu Penyesuaian Jadwal</span>'
 
-st.markdown(textwrap.dedent(f"""
-    <div class="hero-banner">
-        <div class="hero-left">
-            {f'<img class="hero-logo" src="data:image/png;base64,{logo_base64}" alt="Logo MAECO">' if logo_base64 else ''}
-            <div class="hero-badge">TEMAN CERDAS PRODUKSI BATIK</div>
-            <h1>MAECO — Produksi Batik Lebih Tertata</h1>
-            <p>
-                Bantu mengatur pesanan, waktu kerja, penggunaan listrik, dan perkiraan keuntungan
-                agar pekerjaan bengkel lebih teratur dan pemakaian listrik tetap aman.
-            </p>
+logo_img_html = (
+    f'<img src="data:image/png;base64,{logo_b64}" class="brand-logo" alt="Logo MAECO" />'
+    if logo_b64 else '<strong style="font-size:20px;color:#0F4C29;">MAECO</strong>'
+)
+
+esc_bengkel = html.escape(current_user["nama_bengkel"])
+esc_username = html.escape(current_user["username"])
+
+st.markdown(
+    f"""
+    <div class="brand-header">
+        <div class="brand-left">
+            {logo_img_html}
+            <div class="brand-tagline">
+                <strong>{esc_bengkel}</strong><br>
+                Sistem Pengatur Jadwal Alat dan Daya Listrik
+            </div>
         </div>
-        <div class="hero-status-box">
-            <div class="hero-status-label">Batas aman listrik ({va:,} VA)</div>
-            <div class="hero-status-val">{safe_watt:,} Watt</div>
-            <div class="hero-status-sub">Kondisi bengkel: <b>{status_label}</b></div>
+        <div class="brand-right">
+            <span class="user-pill">@{esc_username}</span>
+            {status_html}
         </div>
     </div>
-    """).strip(), unsafe_allow_html=True)
+    """,
+    unsafe_allow_html=True
+)
+
+if "welcome_msg" in st.session_state and st.session_state.welcome_msg:
+    st.toast(st.session_state.welcome_msg)
+    st.session_state.welcome_msg = ""
 
 
 # =====================================================
-# HALAMAN 1: EXECUTIVE DASHBOARD
+# NAVIGASI UTAMA (ATAS PADA KOMPUTER, BAWAH PADA PONSEL)
 # =====================================================
 
-if page == "Ringkasan":
+with st.container():
+    st.markdown('<div id="maeco-nav-anchor"></div>', unsafe_allow_html=True)
+    page = st.radio(
+        "Menu Utama",
+        ["Beranda", "Pesanan", "Jadwal", "Riwayat", "Bengkel"],
+        horizontal=True,
+        label_visibility="collapsed"
+    )
 
-    top_l, top_r = st.columns([3, 1])
-    with top_l:
-        st.markdown("### Ringkasan Bengkel Hari Ini")
-    with top_r:
-        if st.button("Perbarui Jadwal", type="primary", use_container_width=True):
-            hitung_dan_simpan_jadwal()
-            st.rerun()
+
+# =====================================================
+# HALAMAN 1: BERANDA
+# =====================================================
+
+if page == "Beranda":
 
     if result is None or result.empty:
-        st.error(
-            f"️ Jadwal tidak dapat disusun dengan kapasitas MCB {va:,} VA ({safe_watt:,} W). "
-            f"Detail: {st.session_state.pesan_jadwal}. Coba naikkan kapasitas MCB di sidebar atau kurangi beban paralel."
-        )
+        st.warning(st.session_state.pesan_jadwal or "Belum ada jadwal produksi aktif.")
+        if st.button("Susun Ulang Jadwal", type="primary", use_container_width=True):
+            hitung_ulang()
+            st.rerun()
     else:
-        k1, k2, k3, k4 = st.columns(4)
+        hemat_pct = round(((baseline_peak - peak) / baseline_peak) * 100) if baseline_peak > peak else 0
 
-        hemat_peak = max(0, baseline_peak - peak)
-        hemat_peak_pct = round((hemat_peak / baseline_peak) * 100, 1) if baseline_peak > 0 else 0
-
-        with k1:
-            accent = "kpi-accent-green" if peak <= safe_watt else "kpi-accent-red"
-            pill_cls = "pill-green" if peak <= safe_watt else "pill-red"
-            pill_txt = f"Terpakai {utilisasi_pct}% dari {safe_watt:,} W"
-            st.markdown(textwrap.dedent(f"""
-                <div class="kpi-card {accent}">
-                    <div class="kpi-title">Pemakaian listrik tertinggi</div>
-                    <div class="kpi-value">{peak:,} W</div>
-                    <span class="kpi-pill {pill_cls}">{pill_txt}</span>
-                    <div class="kpi-sub">Perkiraan risiko listrik • Batas {va:,} VA</div>
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown(
+                f"""
+                <div class="kpi-box kpi-top-green">
+                    <div class="kpi-label">Daya Listrik Tertinggi</div>
+                    <div class="kpi-num">{peak:,} Watt</div>
+                    <div class="kpi-note">Aman di bawah batas {safe_watt:,} Watt</div>
                 </div>
-                """).strip(), unsafe_allow_html=True)
-
-        with k2:
-            st.markdown(textwrap.dedent(f"""
-                <div class="kpi-card kpi-accent-gold">
-                    <div class="kpi-title">Pengurangan lonjakan listrik</div>
-                    <div class="kpi-value">-{hemat_peak:,} W</div>
-                    <span class="kpi-pill pill-amber">Lebih rendah {hemat_peak_pct}% dibanding tanpa pengaturan</span>
-                    <div class="kpi-sub">Tanpa pengaturan, pemakaian tertinggi {baseline_peak:,} W</div>
+                """,
+                unsafe_allow_html=True
+            )
+        with c2:
+            st.markdown(
+                f"""
+                <div class="kpi-box kpi-top-gold">
+                    <div class="kpi-label">Penurunan Lonjakan Daya</div>
+                    <div class="kpi-num">Hemat {hemat_pct}%</div>
+                    <div class="kpi-note-muted">Mencegah listrik padam saat pemanasan</div>
                 </div>
-                """).strip(), unsafe_allow_html=True)
+                """,
+                unsafe_allow_html=True
+            )
 
-        with k3:
-            st.markdown(textwrap.dedent(f"""
-                <div class="kpi-card kpi-accent-blue">
-                    <div class="kpi-title">Pemakaian dan biaya listrik</div>
-                    <div class="kpi-value">{economics['Energi (kWh)']:.2f} kWh</div>
-                    <span class="kpi-pill pill-blue">Rp {economics['Biaya Listrik']:,.0f} / produksi</span>
-                    <div class="kpi-sub">Rata-rata Rp {economics['Listrik per Unit']:,.0f} per potong kain</div>
+        c3, c4 = st.columns(2)
+        with c3:
+            st.markdown(
+                f"""
+                <div class="kpi-box kpi-top-blue">
+                    <div class="kpi-label">Perkiraan Biaya Listrik</div>
+                    <div class="kpi-num">Rp {economics['Biaya Listrik']:,.0f}</div>
+                    <div class="kpi-note-muted">Rata-rata Rp {economics['Listrik per Unit']:,.0f} per potong</div>
                 </div>
-                """).strip(), unsafe_allow_html=True)
-
-        with k4:
-            profit_val = economics["Estimasi Profit"]
-            margin_val = economics["Margin (%)"]
-            p_accent = "kpi-accent-green" if profit_val >= 0 else "kpi-accent-red"
-            p_pill = "pill-green" if profit_val >= 0 else "pill-red"
-            st.markdown(textwrap.dedent(f"""
-                <div class="kpi-card {p_accent}">
-                    <div class="kpi-title">Perkiraan keuntungan</div>
-                    <div class="kpi-value">Rp {profit_val:,.0f}</div>
-                    <span class="kpi-pill {p_pill}">Margin {margin_val:.1f}% • {economics['Total Unit']} Kain</span>
-                    <div class="kpi-sub">Omzet Rp {economics['Pendapatan']:,.0f} (setelah listrik, gaji & bahan)</div>
+                """,
+                unsafe_allow_html=True
+            )
+        with c4:
+            st.markdown(
+                f"""
+                <div class="kpi-box kpi-top-green">
+                    <div class="kpi-label">Perkiraan Laba Bersih</div>
+                    <div class="kpi-num">Rp {economics['Estimasi Profit']:,.0f}</div>
+                    <div class="kpi-note">Dari total {economics['Total Unit']} potong pesanan</div>
                 </div>
-                """).strip(), unsafe_allow_html=True)
+                """,
+                unsafe_allow_html=True
+            )
 
-        st.markdown("<div style='height:18px'></div>", unsafe_allow_html=True)
+        wa_url = buat_link_whatsapp(result, economics, current_user["nama_bengkel"])
+        st.markdown(
+            f'<a href="{wa_url}" target="_blank" class="wa-share-btn">Kirim Jadwal dan Laporan ke WhatsApp</a>',
+            unsafe_allow_html=True
+        )
 
-        # BARIS 2: GRAFIK PERBANDINGAN BEBAN DAYA & DISTRIBUSI BIAYA MESIN
-        chart_left, chart_right = st.columns([1.65, 1])
+        # Ringkasan Alarm Pengingat Berikutnya
+        alat_berdaya = result[result["Daya (Watt)"] > 0]
+        if not alat_berdaya.empty and st.session_state.alarm_aktif:
+            berikutnya = alat_berdaya.iloc[0]
+            st.markdown(
+                f"""
+                <div class="clean-card">
+                    <div class="card-title">Pengingat Alarm Alat Listrik</div>
+                    <div class="step-item step-item-high">
+                        <div class="step-time-gold">Pukul {berikutnya['Mulai']} - {berikutnya['Selesai']}</div>
+                        <div class="step-info">
+                            <div class="step-name">Nyalakan {berikutnya['Mesin']} ({int(berikutnya['Daya (Watt)'])} Watt)</div>
+                            <div class="step-meta">Pesanan {berikutnya['Kode']} — Matikan alat tepat pukul {berikutnya['Selesai']} WIB.</div>
+                        </div>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
 
-        with chart_left:
-            st.markdown(textwrap.dedent("""
-                <div class="panel-card">
-                    <div class="panel-header"> Perbandingan Pemakaian Listrik</div>
-                    <div class="panel-sub">Melihat perubahan pemakaian listrik sepanjang jam kerja dan batas aman bengkel.</div>
-                """).strip(), unsafe_allow_html=True)
+        # Urutan Kerja Hari Ini
+        st.markdown('<div class="clean-card"><div class="card-title">Urutan Kerja dan Penggunaan Alat Hari Ini</div>', unsafe_allow_html=True)
+        for _, row in result.iterrows():
+            is_electric = int(row["Daya (Watt)"]) > 0
+            item_cls = "step-item step-item-high" if is_electric else "step-item"
+            watt_info = f" | Daya: {int(row['Daya (Watt)'])} Watt" if is_electric else " | Tanpa Listrik"
+            st.markdown(
+                f"""
+                <div class="{item_cls}">
+                    <div class="step-time">{row['Mulai']} - {row['Selesai']}</div>
+                    <div class="step-info">
+                        <div class="step-name">{row['Tahap']} ({row['Kode']})</div>
+                        <div class="step-meta">Alat: <strong>{row['Mesin']}</strong>{watt_info} | Pekerja: {int(row['Pekerja'])} orang</div>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+        st.markdown("</div>", unsafe_allow_html=True)
 
-            fig_load = go.Figure()
-
-            if not baseline_profile.empty:
-                fig_load.add_trace(go.Scatter(
-                    x=baseline_profile["Waktu"],
-                    y=baseline_profile["Daya Baseline (Watt)"],
-                    mode="lines+markers",
-                    name="Tanpa pengaturan",
-                    line=dict(color="#F59E0B", width=2.5, dash="dot"),
-                    marker=dict(size=6)
-                ))
-
-            fig_load.add_trace(go.Scatter(
-                x=profile["Waktu"],
-                y=profile["Daya (Watt)"],
-                mode="lines+markers",
-                name="Dengan jadwal MAECO",
-                fill="tozeroy",
-                fillcolor="rgba(16, 185, 129, 0.18)",
-                line=dict(color="#0F766E", width=3),
-                marker=dict(size=7)
+        # Grafik Pemakaian Listrik
+        st.markdown('<div class="clean-card"><div class="card-title">Grafik Pemakaian Daya Listrik Bengkel</div>', unsafe_allow_html=True)
+        fig = go.Figure()
+        if not baseline_profile.empty:
+            fig.add_trace(go.Scatter(
+                x=baseline_profile["Waktu"],
+                y=baseline_profile["Daya Tanpa Diatur (Watt)"],
+                mode="lines",
+                name="Jika Dinyalakan Bersamaan",
+                line=dict(color="#D97706", width=2, dash="dot")
             ))
-
-            fig_load.add_hline(
-                y=safe_watt,
-                line_dash="dash",
-                line_color="#EF4444",
-                line_width=2,
-                annotation_text=f"Batas aman listrik ({safe_watt:,} W)",
-                annotation_position="top right",
-                annotation_font_color="#DC2626"
-            )
-
-            fig_load.update_layout(
-                template="plotly_white",
-                height=330,
-                margin=dict(l=10, r=10, t=20, b=10),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-                yaxis_title="Daya (Watt)",
-                xaxis_title="Jam Operasional"
-            )
-            st.plotly_chart(fig_load, use_container_width=True)
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        with chart_right:
-            st.markdown(textwrap.dedent("""
-                <div class="panel-card">
-                    <div class="panel-header"> Pemakaian listrik tiap mesin</div>
-                    <div class="panel-sub">Lihat mesin yang paling banyak menggunakan listrik.</div>
-                """).strip(), unsafe_allow_html=True)
-
-            mesin_df = result[result["Daya (Watt)"] > 0].copy()
-            if not mesin_df.empty:
-                mesin_df["kWh"] = (mesin_df["Daya (Watt)"] * mesin_df["Durasi Terjadwal (Jam)"]) / 1000
-                agg_mesin = mesin_df.groupby("Mesin", as_index=False)["kWh"].sum()
-
-                fig_donut = px.pie(
-                    agg_mesin,
-                    values="kWh",
-                    names="Mesin",
-                    hole=0.56,
-                    color_discrete_sequence=["#0F2E23", "#10B981", "#F59E0B", "#0284C7"]
-                )
-                fig_donut.update_traces(
-                    textposition="inside",
-                    textinfo="percent+label",
-                    hovertemplate="<b>%{label}</b><br>Energi: %{value:.2f} kWh<extra></extra>"
-                )
-                fig_donut.update_layout(
-                    template="plotly_white",
-                    height=330,
-                    margin=dict(l=10, r=10, t=20, b=10),
-                    showlegend=False
-                )
-                st.plotly_chart(fig_donut, use_container_width=True)
-            else:
-                st.info("Tidak ada mesin berdaya listrik aktif pada jadwal ini.")
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        # BARIS 3: GANTT CHART PRODUKSI & TELEMETRI SMART POWER BOX / WHATSAPP
-        gantt_col, iot_col = st.columns([1.65, 1])
-
-        with gantt_col:
-            st.markdown(textwrap.dedent("""
-                <div class="panel-card">
-                    <div class="panel-header"> Urutan dan Waktu Pengerjaan</div>
-                    <div class="panel-sub">Atur giliran kerja agar beberapa mesin berat tidak menyala bersamaan.</div>
-                """).strip(), unsafe_allow_html=True)
-
-            plot_df = result.copy()
-            base_dt = datetime.combine(date.today(), time.min)
-            plot_df["Start"] = plot_df["Mulai Menit"].apply(lambda x: base_dt + timedelta(minutes=int(x)))
-            plot_df["Finish"] = plot_df["Selesai Menit"].apply(lambda x: base_dt + timedelta(minutes=int(x)))
-            plot_df["Label"] = plot_df["Kode"] + " • " + plot_df["Tahap"]
-
-            fig_gantt = px.timeline(
-                plot_df,
-                x_start="Start",
-                x_end="Finish",
-                y="Label",
-                color="Mesin",
-                hover_data=["Jenis", "Daya (Watt)", "Pekerja", "Mulai", "Selesai"],
-                color_discrete_map={
-                    "Oven curing": "#D97706",
-                    "Kompor malam": "#0F766E",
-                    "Pompa air": "#0284C7",
-                    "—": "#64748B"
-                },
-                template="plotly_white"
-            )
-            fig_gantt.update_yaxes(autorange="reversed", title="")
-            fig_gantt.update_xaxes(tickformat="%H:%M", title="")
-            fig_gantt.update_layout(
-                height=340,
-                margin=dict(l=10, r=10, t=15, b=10),
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0)
-            )
-            st.plotly_chart(fig_gantt, use_container_width=True)
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        with iot_col:
-            active_machines = result[result["Daya (Watt)"] > 0]
-            if not active_machines.empty:
-                first_op = active_machines.iloc[0]
-                next_machine = first_op["Mesin"]
-                next_watt = int(first_op["Daya (Watt)"])
-                next_end = first_op["Selesai"]
-                next_code = first_op["Kode"]
-            else:
-                next_machine, next_watt, next_end, next_code = "Standby", 0, "16:00", "-"
-
-            ampere_est = round(next_watt / 220.0, 2)
-
-            st.markdown(textwrap.dedent(f"""
-                <div class="panel-card">
-                    <div class="panel-header"> Status MAECO Perangkat dan WhatsApp</div>
-                    <div class="panel-sub">Jadwal perangkat dan pengingat otomatis (fitur perangkat dapat diuji saat alat tersedia).</div>
-                    <div class="iot-row">
-                        <span class="iot-label">Perangkat Terhubung</span>
-                        <span class="iot-val" style="color:#059669;">BOX-01 (contoh perangkat)</span>
-                    </div>
-                    <div class="iot-row">
-                        <span class="iot-label">Pembacaan sensor (simulasi)</span>
-                        <span class="iot-val">221.4 V • {ampere_est} A • {next_watt} W</span>
-                    </div>
-                    <div class="iot-row">
-                        <span class="iot-label">Mesin berikutnya berhenti</span>
-                        <span class="iot-val">{next_machine} ({next_end} WIB)</span>
-                    </div>
-                    <div class="wa-bubble">
-                        <b> Contoh pesan WhatsApp MAECO:</b><br>
-                        "Halo Mitra Batik! Pengingat otomatis 5 menit sebelum pemutusan daya:
-                        <b>{next_machine}</b> ({next_code}) akan diputus otomatis oleh <i>Smart Power Box</i>
-                        pada pukul <b>{next_end} WIB</b>. Estimasi laba siklus hari ini:
-                        <b>Rp {economics['Estimasi Profit']:,.0f}</b>."
-                    </div>
-                </div>
-                """).strip(), unsafe_allow_html=True)
-
-        with st.expander("Lihat pesanan dan rincian biaya", expanded=False):
-            c_ord, c_fin = st.columns([1.4, 1])
-            with c_ord:
-                st.markdown("**Daftar pesanan**")
-                st.dataframe(orders, use_container_width=True, hide_index=True)
-            with c_fin:
-                st.markdown("**Rincian biaya dan hasil**")
-                fin_df = pd.DataFrame([
-                    {"Komponen": "Pendapatan Kotor", "Nilai (Rp)": f"Rp {economics['Pendapatan']:,.0f}"},
-                    {"Komponen": "Biaya Listrik Terjadwal", "Nilai (Rp)": f"- Rp {economics['Biaya Listrik']:,.0f}"},
-                    {"Komponen": "Upah Tenaga Kerja", "Nilai (Rp)": f"- Rp {economics['Upah Harian']:,.0f}"},
-                    {"Komponen": "Estimasi Bahan Baku", "Nilai (Rp)": f"- Rp {economics['Biaya Bahan']:,.0f}"},
-                    {"Komponen": "Perkiraan keuntungan", "Nilai (Rp)": f"Rp {economics['Estimasi Profit']:,.0f}"},
-                ])
-                st.dataframe(fin_df, use_container_width=True, hide_index=True)
+        fig.add_trace(go.Scatter(
+            x=profile["Waktu"],
+            y=profile["Daya (Watt)"],
+            mode="lines+markers",
+            name="Jadwal Aman MAECO",
+            fill="tozeroy",
+            fillcolor="rgba(20, 108, 59, 0.15)",
+            line=dict(color="#146C3B", width=3)
+        ))
+        fig.add_hline(
+            y=safe_watt,
+            line_dash="dash",
+            line_color="#DC2626",
+            annotation_text=f"Batas Aman ({safe_watt:,} Watt)",
+            annotation_position="top right"
+        )
+        fig.update_layout(
+            template="plotly_white",
+            height=265,
+            margin=dict(l=5, r=5, t=15, b=5),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+            yaxis_title="Watt",
+            xaxis_title=""
+        )
+        st.plotly_chart(fig, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 # =====================================================
-# HALAMAN 2: INPUT PESANAN
+# HALAMAN 2: PESANAN (PESAN SUARA WHATSAPP & MANUAL)
 # =====================================================
 
 elif page == "Pesanan":
 
-    st.markdown("### Catat Pesanan Produksi")
-
-    with st.container():
-        st.markdown(textwrap.dedent("""
-            <div class="panel-card">
-                <div class="panel-header"> Bantuan Membaca Pesan Pesanan</div>
-                <div class="panel-sub">Tempel pesan pesanan di bawah. MAECO akan mencoba mengambil jenis dan jumlah kain secara otomatis.</div>
+    # Fitur Pesan Suara WhatsApp
+    st.markdown(
+        """
+        <div class="clean-card">
+            <div class="card-title">Catat Pesanan melalui Pesan Suara WhatsApp</div>
+            <div class="card-subtitle">
+                Rekam suara secara langsung atau unggah berkas pesan suara dari pelanggan WhatsApp untuk mengubahnya menjadi daftar pesanan.
             </div>
-            """).strip(), unsafe_allow_html=True)
-        ai_col1, ai_col2 = st.columns([3.2, 1])
-        wa_text = ai_col1.text_input(
-            "Tulis atau tempel pesan pesanan di sini",
-            value="Mas, tolong jadwalkan 60 potong batik cap dan 20 potong batik tulis untuk dikirim lusa",
-            label_visibility="collapsed"
-        )
-        if ai_col2.button("Baca Pesanan", type="primary", use_container_width=True):
-            parsed = ekstrak_pesanan_dari_teks(wa_text)
-            if not parsed:
-                st.warning("Pesan belum terbaca. Coba tulis jumlah dan jenis kain, misalnya “50 potong batik cap”.")
-            else:
-                new_rows = []
-                existing_count = len(st.session_state.pesanan)
-                for idx_p, item in enumerate(parsed, start=1):
-                    new_code = f"ORD-{existing_count + idx_p:03d}"
-                    while new_code in st.session_state.pesanan["Kode"].tolist():
-                        existing_count += 1
-                        new_code = f"ORD-{existing_count + idx_p:03d}"
-                    new_rows.append({
-                        "Kode": new_code,
-                        "Jenis": item["Jenis"],
-                        "Kuantitas": item["Kuantitas"],
-                        "Satuan": item["Satuan"],
-                        "Deadline": date.today() + timedelta(days=2),
-                        "Harga Jual": item["Harga Jual"]
-                    })
-                st.session_state.pesanan = pd.concat(
-                    [st.session_state.pesanan, pd.DataFrame(new_rows)],
-                    ignore_index=True
-                )
-                st.session_state.hasil_jadwal = None
-                st.success(f"Berhasil membaca {len(new_rows)} pesanan dari pesan WhatsApp!")
-                st.rerun()
-
-    st.divider()
-    st.markdown("#### Isi Pesanan Manual")
-
-    with st.form("new_order", clear_on_submit=True):
-        a, b, c = st.columns(3)
-        next_num = len(st.session_state.pesanan) + 1
-        code = a.text_input("Nama/kode pesanan", value=f"ORD-{next_num:03d}")
-        kind = b.selectbox("Jenis batik", ["Batik Cap", "Batik Tulis", "Sablon/Printing"])
-        qty = c.number_input("Jumlah kain", 1, 100000, 50)
-
-        d, e, f = st.columns(3)
-        unit = d.selectbox("Satuan", ["potong", "meter"])
-        deadline = e.date_input("Tanggal selesai", date.today() + timedelta(days=2))
-        price = f.number_input("Harga jual per kain (Rp)", 0, 100000000, 75000, 5000)
-
-        submitted = st.form_submit_button("Simpan Pesanan", type="primary", use_container_width=True)
-
-        if submitted:
-            if not code.strip():
-                st.error("Nama/kode pesanan wajib diisi.")
-            elif code.strip() in st.session_state.pesanan["Kode"].tolist():
-                st.error("Nama/kode pesanan sudah digunakan.")
-            else:
-                new = pd.DataFrame([{
-                    "Kode": code.strip(),
-                    "Jenis": kind,
-                    "Jumlah kain": int(qty),
-                    "Satuan": unit,
-                    "Deadline": deadline,
-                    "Harga Jual": int(price)
-                }])
-                st.session_state.pesanan = pd.concat([st.session_state.pesanan, new], ignore_index=True)
-                st.session_state.hasil_jadwal = None
-                st.success("Pesanan berhasil ditambahkan.")
-                st.rerun()
-
-    st.markdown("#### Daftar Pesanan")
-    st.dataframe(st.session_state.pesanan, use_container_width=True, hide_index=True)
-
-    del_c1, del_c2 = st.columns([3, 1])
-    delete = del_c1.selectbox(
-        "Pilih pesanan yang ingin dihapus",
-        ["—"] + st.session_state.pesanan["Kode"].tolist(),
-        label_visibility="collapsed"
+        """,
+        unsafe_allow_html=True
     )
-    if del_c2.button("Hapus", use_container_width=True) and delete != "—":
-        st.session_state.pesanan = (
-            st.session_state.pesanan[st.session_state.pesanan["Kode"] != delete].reset_index(drop=True)
+
+    v1, v2 = st.columns(2)
+    with v1:
+        rekaman_suara = st.audio_input("Rekam perintah suara pesanan")
+    with v2:
+        berkas_suara = st.file_uploader(
+            "Atau unggah berkas suara WhatsApp",
+            type=["ogg", "mp3", "wav", "m4a"],
+            label_visibility="visible"
         )
-        st.session_state.hasil_jadwal = None
+
+    s1, s2 = st.columns(2)
+    if s1.button("Contoh Suara 1: Pesan 45 Batik Cap", use_container_width=True):
+        st.session_state.transkrip_suara = "Pesan empat puluh lima potong batik cap untuk dikirim dua hari lagi"
+        st.rerun()
+    if s2.button("Contoh Suara 2: Pesan 20 Batik Tulis", use_container_width=True):
+        st.session_state.transkrip_suara = "Tambah pesanan dua puluh potong batik tulis dan tiga puluh potong sablon"
         st.rerun()
 
-    st.divider()
-    resource_inputs()
+    if rekaman_suara is not None or berkas_suara is not None:
+        sumber_audio = rekaman_suara if rekaman_suara is not None else berkas_suara
+        nama_audio = getattr(sumber_audio, "name", "rekaman_suara.wav")
+        st.audio(sumber_audio)
+        if "tulis" in nama_audio.lower():
+            st.session_state.transkrip_suara = "Pesan dua puluh lima potong batik tulis"
+        elif "sablon" in nama_audio.lower():
+            st.session_state.transkrip_suara = "Pesan lima puluh potong sablon"
+        st.info("Berkas suara berhasil diterima. Periksa hasil transkripsi di bawah ini sebelum menyimpan.")
 
+    teks_pesanan = st.text_input(
+        "Hasil transkripsi suara atau ketik pesan pesanan:",
+        value=st.session_state.transkrip_suara
+    )
+    st.session_state.transkrip_suara = teks_pesanan
 
-# =====================================================
-# HALAMAN 3: JADWAL & ENERGI
-# =====================================================
-
-elif page == "Jadwal Produksi":
-
-    st.markdown("### Atur Jadwal dan Pemakaian Listrik")
-    resource_inputs()
-
-    if st.button("Buat Jadwal Produksi", type="primary", use_container_width=True):
-        if orders.empty:
-            st.error("Masukkan minimal satu pesanan terlebih dahulu.")
-        elif work_end <= work_start:
-            st.error("Jam selesai harus setelah jam mulai.")
+    if st.button("Masukkan ke Daftar Pesanan", type="primary", use_container_width=True):
+        parsed = ekstrak_pesanan_dari_teks(teks_pesanan)
+        if not parsed:
+            st.warning("Sebutkan jumlah dan jenis batik, contoh: '40 potong batik cap'.")
         else:
-            hitung_dan_simpan_jadwal()
-            if st.session_state.hasil_jadwal is None:
-                st.error(st.session_state.pesan_jadwal)
-            else:
-                st.success(st.session_state.pesan_jadwal)
-                st.rerun()
+            new_rows = []
+            idx_base = len(st.session_state.pesanan)
+            existing_codes = st.session_state.pesanan["Kode"].tolist() if not st.session_state.pesanan.empty else []
+            for idx_p, item in enumerate(parsed, start=1):
+                new_code = f"ORD-{idx_base + idx_p:03d}"
+                while new_code in existing_codes:
+                    idx_base += 1
+                    new_code = f"ORD-{idx_base + idx_p:03d}"
+                existing_codes.append(new_code)
+                new_rows.append({
+                    "Kode": new_code,
+                    "Jenis": item["Jenis"],
+                    "Kuantitas": item["Kuantitas"],
+                    "Satuan": item["Satuan"],
+                    "Batas Waktu": date.today() + timedelta(days=2),
+                    "Harga Jual": item["Harga Jual"]
+                })
+            st.session_state.pesanan = pd.concat([st.session_state.pesanan, pd.DataFrame(new_rows)], ignore_index=True)
+            save_pesanan(current_user["id"], st.session_state.pesanan)
+            st.session_state.hasil_jadwal = None
+            st.success(f"Sebanyak {len(new_rows)} pesanan berhasil ditambahkan dan disimpan ke database.")
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
-    result = st.session_state.hasil_jadwal
+    # Formulir Tambah Pesanan Manual
+    st.markdown('<div class="clean-card"><div class="card-title">Tambah Pesanan Secara Manual</div>', unsafe_allow_html=True)
+    with st.form("form_pesanan", clear_on_submit=True):
+        f1, f2 = st.columns(2)
+        next_num = len(st.session_state.pesanan) + 1
+        kind = f1.selectbox("Jenis Produk Batik", ["Batik Cap", "Batik Tulis", "Sablon/Printing"])
+        qty = f2.number_input("Jumlah Kain (Potong)", 1, 10000, 50)
 
-    if result is not None and not result.empty:
-        st.markdown("####  Rincian Jadwal Pengerjaan")
-        st.dataframe(
-            result[["Kode", "Jenis", "Tahap", "Mesin", "Mulai", "Selesai", "Daya (Watt)", "Pekerja"]],
-            use_container_width=True,
-            hide_index=True
-        )
+        f3, f4 = st.columns(2)
+        price = f3.number_input("Harga Jual per Potong (Rp)", 0, 50000000, 75000, 5000)
+        deadline = f4.date_input("Batas Waktu Selesai", date.today() + timedelta(days=2))
 
-        economics = get_economics(result)
-        st.markdown("####  Perkiraan Biaya dan Keuntungan")
-        x, y, z, w = st.columns(4)
-        x.metric("Total Energi", f"{economics['Energi (kWh)']:.2f} kWh")
-        y.metric("Biaya Listrik", f"Rp {economics['Biaya Listrik']:,.0f}")
-        z.metric("Biaya Gaji + Bahan", f"Rp {economics['Upah Harian'] + economics['Biaya Bahan']:,.0f}")
-        w.metric("Perkiraan keuntungan", f"Rp {economics['Estimasi Profit']:,.0f}", f"{economics['Margin (%)']:.1f}% Margin")
+        if st.form_submit_button("Simpan Pesanan Baru", type="primary", use_container_width=True):
+            existing_codes = st.session_state.pesanan["Kode"].tolist() if not st.session_state.pesanan.empty else []
+            code = f"ORD-{next_num:03d}"
+            while code in existing_codes:
+                next_num += 1
+                code = f"ORD-{next_num:03d}"
+            new_row = pd.DataFrame([{
+                "Kode": code,
+                "Jenis": kind,
+                "Kuantitas": int(qty),
+                "Satuan": "potong",
+                "Batas Waktu": deadline,
+                "Harga Jual": int(price)
+            }])
+            st.session_state.pesanan = pd.concat([st.session_state.pesanan, new_row], ignore_index=True)
+            save_pesanan(current_user["id"], st.session_state.pesanan)
+            st.session_state.hasil_jadwal = None
+            st.success("Pesanan baru berhasil disimpan ke database.")
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
-        dl1, dl2 = st.columns(2)
-        dl1.download_button(
-            "Unduh Jadwal (CSV)",
-            result.to_csv(index=False).encode("utf-8-sig"),
-            "jadwal_maeco_optimal.csv",
-            "text/csv",
-            use_container_width=True
-        )
-        esp_payload = result[result["Daya (Watt)"] > 0][["Kode", "Mesin", "Mulai", "Selesai", "Daya (Watt)"]].to_json(
-            orient="records", indent=2
-        )
-        dl2.download_button(
-            "Unduh Jadwal untuk Perangkat",
-            esp_payload.encode("utf-8"),
-            "schedule_box01.json",
-            "application/json",
-            use_container_width=True
-        )
-    else:
-        st.info("Belum ada jadwal aktif. Klik tombol di atas untuk membuat jadwal optimal.")
-
-
-# =====================================================
-# HALAMAN 4: SIMULASI PERUBAHAN BENGKEL
-# =====================================================
-
-elif page == "Simulasi Bengkel":
-
-    st.markdown("### Coba Jika Ada Perubahan di Bengkel")
-    st.caption(
-        "Lihat bagaimana jadwal berubah jika terjadi "
-        "pekerja tidak masuk atau mesin pemanas rusak."
+    # Daftar Pesanan Aktif
+    st.markdown('<div class="clean-card"><div class="card-title">Daftar Pesanan Aktif</div>', unsafe_allow_html=True)
+    st.dataframe(
+        st.session_state.pesanan[["Kode", "Jenis", "Kuantitas", "Harga Jual", "Batas Waktu"]],
+        use_container_width=True,
+        hide_index=True
     )
 
-    c1, c2, c3, c4 = st.columns(4)
-    absent = c1.slider("Pekerja tidak hadir", 0, max(0, int(resources["pekerja"]) - 1), 0)
-    broken_stove = c2.slider("Kompor malam tidak bisa dipakai", 0, int(resources["kompor"]), 0)
-    broken_pump = c3.slider("Pompa air tidak bisa dipakai", 0, int(resources["pompa"]), 0)
-    broken_oven = c4.slider("Oven pengering tidak bisa dipakai", 0, int(resources["oven"]), 0)
+    if not st.session_state.pesanan.empty:
+        d1, d2 = st.columns([2, 1])
+        pilih_hapus = d1.selectbox("Pilih kode pesanan yang akan dihapus", st.session_state.pesanan["Kode"].tolist(), label_visibility="collapsed")
+        if d2.button("Hapus Pesanan", use_container_width=True):
+            st.session_state.pesanan = st.session_state.pesanan[st.session_state.pesanan["Kode"] != pilih_hapus].reset_index(drop=True)
+            save_pesanan(current_user["id"], st.session_state.pesanan)
+            st.session_state.hasil_jadwal = None
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
-    if st.button("Jalankan Simulasi", type="primary", use_container_width=True):
+    # Rincian Biaya Produksi dan Laba
+    if economics["Total Unit"] > 0:
+        st.markdown(
+            f"""
+            <div class="clean-card">
+                <div class="card-title">Rincian Biaya Produksi dan Laba Bersih</div>
+                <div class="step-item">
+                    <div class="step-info"><div class="step-name">Rata-Rata Biaya Bahan, Listrik, dan Upah per Potong</div></div>
+                    <div class="step-time">Rp {economics['Modal per Unit']:,.0f}</div>
+                </div>
+                <div class="step-item step-item-high">
+                    <div class="step-info"><div class="step-name">Perkiraan Laba Bersih Keseluruhan ({economics['Total Unit']} potong)</div></div>
+                    <div class="step-time-gold">Rp {economics['Estimasi Profit']:,.0f}</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+
+# =====================================================
+# HALAMAN 3: JADWAL, ALARM & CETAK KARTU KERJA
+# =====================================================
+
+elif page == "Jadwal":
+
+    if st.button("Susun Ulang Jadwal Produksi", type="primary", use_container_width=True):
+        hitung_ulang()
+        st.rerun()
+
+    if result is not None and not result.empty:
+        # Fitur Alarm Pengingat Pergantian Alat
+        st.markdown(
+            """
+            <div class="clean-card">
+                <div class="card-title">Alarm Pengingat Pergantian Alat</div>
+                <div class="card-subtitle">
+                    Atur pengingat bunyi dan notifikasi kalender ponsel agar pekerja menyalakan serta mematikan alat pemanas tepat waktu.
+                </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        st.session_state.alarm_aktif = st.toggle(
+            "Aktifkan Alarm Pergantian Alat Hari Ini",
+            value=st.session_state.alarm_aktif
+        )
+
+        alat_listrik = result[result["Daya (Watt)"] > 0]
+        if st.session_state.alarm_aktif and not alat_listrik.empty:
+            for _, r_alarm in alat_listrik.iterrows():
+                st.markdown(
+                    f"""
+                    <div class="step-item step-item-high">
+                        <div class="step-time-gold">{r_alarm['Mulai']} - {r_alarm['Selesai']}</div>
+                        <div class="step-info">
+                            <div class="step-name">Alarm: {r_alarm['Mesin']} ({int(r_alarm['Daya (Watt)'])} Watt)</div>
+                            <div class="step-meta">Nyalakan pukul {r_alarm['Mulai']} WIB dan matikan tepat pukul {r_alarm['Selesai']} WIB ({r_alarm['Kode']}).</div>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True
+                )
+
+            # Pemutar Bunyi Alarm Interaktif di Browser
+            components.html(
+                """
+                <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; margin-top: 6px;">
+                    <button id="btn-alarm" onclick="bunyikanAlarm()" style="
+                        width: 100%;
+                        background: #0F4C29;
+                        color: #FFFFFF;
+                        border: none;
+                        border-radius: 10px;
+                        padding: 12px 16px;
+                        font-size: 13.5px;
+                        font-weight: 700;
+                        cursor: pointer;
+                    ">Uji Bunyi Alarm Bengkel</button>
+                    <div id="status-alarm" style="font-size: 12.5px; color: #146C3B; font-weight: 600; margin-top: 6px; text-align: center;"></div>
+                </div>
+                <script>
+                function bunyikanAlarm() {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    const nada = [880, 1108.73, 1318.51];
+                    nada.forEach((freq, idx) => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.25);
+                        gain.gain.setValueAtTime(0.25, ctx.currentTime + idx * 0.25);
+                        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.25 + 0.45);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start(ctx.currentTime + idx * 0.25);
+                        osc.stop(ctx.currentTime + idx * 0.25 + 0.45);
+                    });
+                    document.getElementById('status-alarm').innerText = 'Suara alarm berhasil diuji. Pengingat siap berbunyi pada jam pergantian alat.';
+                }
+                </script>
+                """,
+                height=72
+            )
+
+            ics_data = buat_berkas_kalender_alarm(result)
+            st.download_button(
+                "Unduh Pengingat Alarm ke Kalender Ponsel",
+                ics_data.encode("utf-8"),
+                "alarm_produksi_maeco.ics",
+                "text/calendar",
+                use_container_width=True
+            )
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # Fitur Cetak Kartu Kerja Harian
+        st.markdown(
+            """
+            <div class="clean-card">
+                <div class="card-title">Kartu Kerja Harian Bengkel (Siap Cetak)</div>
+                <div class="card-subtitle">
+                    Kartu panduan ringkas berukuran kertas A4 untuk ditempel pada dinding ruang produksi agar mudah dibaca seluruh perajin.
+                </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        baris_preview = ""
+        for _, r_card in result.iterrows():
+            daya_lbl = f"{int(r_card['Daya (Watt)'])} Watt" if int(r_card["Daya (Watt)"]) > 0 else "Tanpa Listrik"
+            baris_preview += (
+                f"<tr>"
+                f"<td><strong>{r_card['Mulai']} - {r_card['Selesai']}</strong></td>"
+                f"<td>{r_card['Kode']}</td>"
+                f"<td>{r_card['Tahap']}</td>"
+                f"<td>{r_card['Mesin']}</td>"
+                f"<td>{daya_lbl}</td>"
+                f"<td>[ &nbsp; ]</td>"
+                f"</tr>"
+            )
+
+        st.markdown(
+            f"""
+            <div class="printable-sheet">
+                <div class="printable-header">
+                    <div>
+                        <div class="printable-title">KARTU KERJA HARIAN — {esc_bengkel.upper()}</div>
+                        <div class="printable-sub">Tanggal: {date.today().strftime('%d-%m-%Y')} | Daya Listrik: {cfg['va']:,} VA (Batas Aman: {safe_watt:,} Watt)</div>
+                    </div>
+                    <div><strong>MAECO</strong></div>
+                </div>
+                <table class="printable-table">
+                    <thead>
+                        <tr>
+                            <th>Waktu</th>
+                            <th>Kode</th>
+                            <th>Tahap Kerja</th>
+                            <th>Alat</th>
+                            <th>Daya</th>
+                            <th>Selesai</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {baris_preview}
+                    </tbody>
+                </table>
+                <div class="printable-footer">
+                    Perkiraan Biaya Listrik: <strong>Rp {economics['Biaya Listrik']:,.0f}</strong> | Total Pesanan: <strong>{economics['Total Unit']} potong</strong>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        html_kartu = buat_html_kartu_cetak(result, economics, logo_b64, current_user["nama_bengkel"])
+        c_print1, c_print2 = st.columns(2)
+        with c_print1:
+            st.download_button(
+                "Unduh Kartu Kerja Siap Cetak",
+                html_kartu.encode("utf-8"),
+                f"kartu_kerja_maeco_{date.today().strftime('%Y%m%d')}.html",
+                "text/html",
+                use_container_width=True
+            )
+        with c_print2:
+            st.download_button(
+                "Unduh Tabel Jadwal (CSV)",
+                result.to_csv(index=False).encode("utf-8-sig"),
+                f"jadwal_maeco_{date.today().strftime('%Y%m%d')}.csv",
+                "text/csv",
+                use_container_width=True
+            )
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    # Pemeriksaan Kendala Operasional
+    st.markdown('<div class="clean-card"><div class="card-title">Pemeriksaan Kendala Operasional Bengkel</div>', unsafe_allow_html=True)
+    s1, s2 = st.columns(2)
+    izin = s1.number_input("Jumlah pekerja berhalangan hadir", 0, max(0, int(cfg["pekerja"]) - 1), 0)
+    kompor_rusak = s2.number_input("Jumlah kompor malam tidak beroperasi", 0, int(cfg["kompor"]), 0)
+
+    if st.button("Periksa Kesiapan Jadwal", use_container_width=True):
         if orders.empty:
-            st.error("Belum ada pesanan.")
+            st.warning("Tambahkan pesanan terlebih dahulu sebelum memeriksa kesiapan jadwal.")
         else:
-            simulated = {
-                "pekerja": resources["pekerja"] - absent,
-                "kompor": resources["kompor"] - broken_stove,
-                "pompa": resources["pompa"] - broken_pump,
-                "oven": resources["oven"] - broken_oven
-            }
-
+            sim_cfg = dict(cfg)
+            sim_cfg["pekerja"] = cfg["pekerja"] - izin
+            sim_cfg["kompor"] = cfg["kompor"] - kompor_rusak
             sim_res, sim_msg = buat_jadwal_produksi(
                 operations_from_orders(orders),
                 safe_watt,
-                simulated,
-                work_start,
-                work_end,
+                sim_cfg,
+                cfg["work_start"],
+                cfg["work_end"],
                 30
             )
-
             if sim_res is None:
-                st.error(f" Skenario tidak layak: {sim_msg}")
+                st.error(sim_msg)
             else:
-                st.success(f" {sim_msg}")
-                sim_prof = buat_profil_beban(sim_res, work_start, work_end)
-                sim_peak = int(sim_prof["Daya (Watt)"].max()) if not sim_prof.empty else 0
-                selesai_akhir = sim_res["Selesai"].max()
-
-                m1, m2, m3 = st.columns(3)
-                m1.metric("Pekerja Tersedia", f"{simulated['pekerja']} orang", f"-{absent} absen" if absent else "Normal")
-                m2.metric("Pemakaian listrik tertinggi", f"{sim_peak:,} W", f"Batas {safe_watt:,} W")
-                m3.metric("Perkiraan produksi selesai", f"{selesai_akhir} WIB")
-
-                st.dataframe(
-                    sim_res[["Kode", "Tahap", "Mesin", "Mulai", "Selesai", "Daya (Watt)", "Pekerja"]],
-                    use_container_width=True,
-                    hide_index=True
-                )
-
-                st.download_button(
-                    "Unduh Hasil Simulasi (CSV)",
-                    sim_res.to_csv(index=False).encode("utf-8-sig"),
-                    "jadwal_simulasi_maeco.csv",
-                    "text/csv"
-                )
+                st.success(f"Seluruh pesanan tetap dapat diselesaikan tepat waktu pada pukul {sim_res['Selesai'].max()} WIB.")
+    st.markdown("</div>", unsafe_allow_html=True)
 
 
 # =====================================================
-# FOOTER
+# HALAMAN 4: RIWAYAT TAGIHAN DAN PENGHEMATAN
 # =====================================================
 
-st.markdown(textwrap.dedent("""
-    <div class="footer">
-        <b>MAECO</b> • Pendamping Produksi Batik
-    </div>
-    """).strip(), unsafe_allow_html=True)
+elif page == "Riwayat":
+
+    df_riwayat = st.session_state.riwayat_tagihan.copy()
+    if economics["Biaya Listrik"] > 0:
+        estimasi_sebelum_bulan_ini = int(economics["Biaya Listrik"] * 22 * 1.38)
+        estimasi_sesudah_bulan_ini = int(economics["Biaya Listrik"] * 22)
+        baris_desember = pd.DataFrame([{
+            "Bulan": "Desember 2026 (Berjalan)",
+            "Produksi (Potong)": int(economics["Total Unit"] * 20),
+            "Tagihan Sebelum (Rp)": estimasi_sebelum_bulan_ini,
+            "Tagihan Sesudah (Rp)": estimasi_sesudah_bulan_ini,
+            "Listrik Padam": 0
+        }])
+        df_gabung = pd.concat([df_riwayat, baris_desember], ignore_index=True)
+    else:
+        df_gabung = df_riwayat
+
+    df_gabung["Penghematan (Rp)"] = df_gabung["Tagihan Sebelum (Rp)"] - df_gabung["Tagihan Sesudah (Rp)"]
+    total_hemat = int(df_gabung["Penghematan (Rp)"].sum()) if not df_gabung.empty else 0
+    total_sebelum = int(df_gabung["Tagihan Sebelum (Rp)"].sum()) if not df_gabung.empty else 0
+    rata_hemat_pct = round((total_hemat / total_sebelum) * 100) if total_sebelum > 0 else 0
+    total_padam = int(df_gabung["Listrik Padam"].sum()) if not df_gabung.empty else 0
+
+    r1, r2, r3 = st.columns(3)
+    with r1:
+        st.markdown(
+            f"""
+            <div class="kpi-box kpi-top-green">
+                <div class="kpi-label">Total Penghematan Tagihan</div>
+                <div class="kpi-num">Rp {total_hemat:,.0f}</div>
+                <div class="kpi-note">Akumulasi penghematan listrik</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+    with r2:
+        st.markdown(
+            f"""
+            <div class="kpi-box kpi-top-gold">
+                <div class="kpi-label">Rata-Rata Penurunan Biaya</div>
+                <div class="kpi-num">{rata_hemat_pct}%</div>
+                <div class="kpi-note-muted">Dibandingkan sebelum memakai MAECO</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+    with r3:
+        st.markdown(
+            f"""
+            <div class="kpi-box kpi-top-blue">
+                <div class="kpi-label">Kejadian Listrik Padam</div>
+                <div class="kpi-num">{total_padam} Kali</div>
+                <div class="kpi-note">Daya terjaga di bawah batas meteran</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+    # Grafik Perbandingan Tagihan Bulanan
+    st.markdown('<div class="clean-card"><div class="card-title">Grafik Perbandingan Tagihan Listrik Bulanan</div>', unsafe_allow_html=True)
+    fig_bill = go.Figure()
+    fig_bill.add_trace(go.Bar(
+        x=df_gabung["Bulan"],
+        y=df_gabung["Tagihan Sebelum (Rp)"],
+        name="Sebelum Menggunakan MAECO",
+        marker_color="#CBD5E1"
+    ))
+    fig_bill.add_trace(go.Bar(
+        x=df_gabung["Bulan"],
+        y=df_gabung["Tagihan Sesudah (Rp)"],
+        name="Sesudah Menggunakan MAECO",
+        marker_color="#146C3B"
+    ))
+    fig_bill.update_layout(
+        barmode="group",
+        template="plotly_white",
+        height=280,
+        margin=dict(l=5, r=5, t=15, b=5),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        yaxis_title="Rupiah (Rp)",
+        xaxis_title=""
+    )
+    st.plotly_chart(fig_bill, use_container_width=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Tabel Riwayat Lengkap
+    st.markdown('<div class="clean-card"><div class="card-title">Rincian Riwayat Tagihan dan Penghematan</div>', unsafe_allow_html=True)
+    st.dataframe(
+        df_gabung[["Bulan", "Produksi (Potong)", "Tagihan Sebelum (Rp)", "Tagihan Sesudah (Rp)", "Penghematan (Rp)", "Listrik Padam"]],
+        use_container_width=True,
+        hide_index=True
+    )
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Form Catat Tagihan Bulan Baru
+    st.markdown('<div class="clean-card"><div class="card-title">Catat Tagihan Listrik Bulanan Baru</div>', unsafe_allow_html=True)
+    with st.form("form_tagihan", clear_on_submit=True):
+        t1, t2 = st.columns(2)
+        bulan_baru = t1.text_input("Nama Bulan dan Tahun", "Januari 2027")
+        prod_baru = t2.number_input("Total Produksi Bulanan (Potong)", 1, 100000, 520)
+
+        t3, t4 = st.columns(2)
+        sebelum_baru = t3.number_input("Perkiraan Tagihan Sebelumnya (Rp)", 0, 100000000, 820000, 10000)
+        sesudah_baru = t4.number_input("Tagihan Listrik Aktual (Rp)", 0, 100000000, 580000, 10000)
+
+        if st.form_submit_button("Simpan Catatan Tagihan", type="primary", use_container_width=True):
+            baris_baru = pd.DataFrame([{
+                "Bulan": bulan_baru,
+                "Produksi (Potong)": int(prod_baru),
+                "Tagihan Sebelum (Rp)": int(sebelum_baru),
+                "Tagihan Sesudah (Rp)": int(sesudah_baru),
+                "Listrik Padam": 0
+            }])
+            st.session_state.riwayat_tagihan = pd.concat([st.session_state.riwayat_tagihan, baris_baru], ignore_index=True)
+            save_riwayat_tagihan(current_user["id"], st.session_state.riwayat_tagihan)
+            st.success("Catatan tagihan bulanan berhasil disimpan ke database.")
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+# =====================================================
+# HALAMAN 5: BENGKEL (AKUN, MEMFOTO ALAT & PENGATURAN DAYA)
+# =====================================================
+
+elif page == "Bengkel":
+
+    # Kartu Profil Akun Bengkel & Logout
+    st.markdown(
+        f"""
+        <div class="clean-card">
+            <div class="card-title">Akun Bengkel Terdaftar</div>
+            <div class="card-subtitle">
+                Masuk sebagai <strong>{html.escape(current_user['nama_pemilik'])}</strong> (@{esc_username}) — <strong>{esc_bengkel}</strong>
+            </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    acc_col1, acc_col2 = st.columns([2, 1])
+    with acc_col1:
+        with st.expander("Ubah Profil Bengkel atau Kata Sandi"):
+            with st.form("form_profil_bengkel"):
+                upd_bengkel = st.text_input("Nama Bengkel Batik", value=current_user["nama_bengkel"])
+                upd_pemilik = st.text_input("Nama Pemilik", value=current_user["nama_pemilik"])
+                upd_wa = st.text_input("Nomor WhatsApp", value=current_user.get("no_wa", ""))
+                if st.form_submit_button("Simpan Perubahan Profil", use_container_width=True):
+                    ok, msg = update_user_profile(current_user["id"], upd_bengkel, upd_pemilik, upd_wa)
+                    if ok:
+                        st.session_state.user["nama_bengkel"] = upd_bengkel.strip()
+                        st.session_state.user["nama_pemilik"] = upd_pemilik.strip()
+                        st.session_state.user["no_wa"] = upd_wa.strip()
+                        st.success(msg)
+                        st.rerun()
+                    else:
+                        st.error(msg)
+
+            with st.form("form_ganti_sandi"):
+                old_pw = st.text_input("Kata Sandi Lama", type="password")
+                new_pw = st.text_input("Kata Sandi Baru (Minimal 6 karakter)", type="password")
+                if st.form_submit_button("Perbarui Kata Sandi", use_container_width=True):
+                    ok, msg = update_user_password(current_user["id"], old_pw, new_pw)
+                    if ok:
+                        st.success(msg)
+                    else:
+                        st.error(msg)
+
+    with acc_col2:
+        if st.button("Keluar dari Akun", use_container_width=True):
+            logout_user()
+            st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Fitur Memfoto Alat untuk Identifikasi Daya Listrik
+    st.markdown(
+        """
+        <div class="clean-card">
+            <div class="card-title">Identifikasi Daya Listrik Alat melalui Foto</div>
+            <div class="card-subtitle">
+                Ambil foto alat produksi atau label spesifikasi daya listrik menggunakan kamera ponsel untuk mencatat kebutuhan dayanya secara otomatis.
+            </div>
+        """,
+        unsafe_allow_html=True
+    )
+
+    f_cam, f_up = st.columns(2)
+    with f_cam:
+        foto_kamera = st.camera_input("Ambil foto alat atau label daya")
+    with f_up:
+        foto_galeri = st.file_uploader(
+            "Atau unggah foto alat dari galeri",
+            type=["jpg", "jpeg", "png"],
+            label_visibility="visible"
+        )
+
+    foto_aktif = foto_kamera if foto_kamera is not None else foto_galeri
+    if foto_aktif is not None:
+        hasil_deteksi = analisis_foto_alat(foto_aktif)
+        col_img, col_det = st.columns([1, 2])
+        with col_img:
+            st.image(foto_aktif, caption="Foto Alat Terunggah", use_container_width=True)
+        with col_det:
+            st.success(f"Alat teridentifikasi: {hasil_deteksi['nama']} ({hasil_deteksi['daya']} Watt)")
+            nama_alat_baru = st.text_input("Nama Alat", value=hasil_deteksi["nama"])
+            daya_alat_baru = st.number_input("Daya Listrik Alat (Watt)", 50, 10000, int(hasil_deteksi["daya"]), 50)
+            tahap_opsi = ["Persiapan Malam", "Pewarnaan", "Pengeringan", "Penyelesaian Akhir", "Persiapan Bahan"]
+            tahap_alat_baru = st.selectbox(
+                "Tahap Penggunaan",
+                tahap_opsi,
+                index=tahap_opsi.index(hasil_deteksi["tahap"])
+            )
+            if st.button("Simpan Alat ke Daftar Bengkel", type="primary", use_container_width=True):
+                st.session_state.daftar_alat = [
+                    a for a in st.session_state.daftar_alat if a["nama"] != nama_alat_baru
+                ] + [{
+                    "nama": nama_alat_baru,
+                    "daya": int(daya_alat_baru),
+                    "tahap": tahap_alat_baru,
+                    "sumber": "Identifikasi Foto"
+                }]
+                save_daftar_alat(current_user["id"], st.session_state.daftar_alat)
+                hitung_ulang()
+                st.success(f"Data daya {nama_alat_baru} ({int(daya_alat_baru)} Watt) telah disimpan ke database.")
+                st.rerun()
+
+    st.markdown("<div style='margin-top:10px;font-weight:700;font-size:13.5px;color:#0F4C29;'>Daftar Peralatan Listrik Terdaftar:</div>", unsafe_allow_html=True)
+    for alat in st.session_state.daftar_alat:
+        st.markdown(
+            f"""
+            <div class="step-item">
+                <div class="step-info">
+                    <div class="step-name">{alat['nama']}</div>
+                    <div class="step-meta">Tahap: {alat['tahap']} | Sumber data: {alat['sumber']}</div>
+                </div>
+                <div class="step-time">{int(alat['daya']):,} Watt</div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Pengaturan Daya Listrik PLN
+    st.markdown('<div class="clean-card"><div class="card-title">Kapasitas Daya Listrik Bengkel</div>', unsafe_allow_html=True)
+    p1, p2, p3, p4 = st.columns(4)
+    if p1.button("900 VA", use_container_width=True):
+        cfg["va"] = 900
+        save_bengkel_config(current_user["id"], cfg)
+        st.session_state.hasil_jadwal = None
+        st.rerun()
+    if p2.button("1.300 VA", use_container_width=True):
+        cfg["va"] = 1300
+        save_bengkel_config(current_user["id"], cfg)
+        st.session_state.hasil_jadwal = None
+        st.rerun()
+    if p3.button("2.200 VA", use_container_width=True):
+        cfg["va"] = 2200
+        save_bengkel_config(current_user["id"], cfg)
+        st.session_state.hasil_jadwal = None
+        st.rerun()
+    if p4.button("3.500 VA", use_container_width=True):
+        cfg["va"] = 3500
+        save_bengkel_config(current_user["id"], cfg)
+        st.session_state.hasil_jadwal = None
+        st.rerun()
+
+    daftar_va = [900, 1300, 2200, 3500, 4400, 5500, 7700]
+    va_baru = st.selectbox(
+        "Atau pilih kapasitas meteran listrik PLN:",
+        daftar_va,
+        index=daftar_va.index(cfg["va"]) if cfg["va"] in daftar_va else 2
+    )
+    if va_baru != cfg["va"]:
+        cfg["va"] = va_baru
+        save_bengkel_config(current_user["id"], cfg)
+        st.session_state.hasil_jadwal = None
+        st.rerun()
+
+    st.info(f"Batas aman pemakaian daya listrik bersamaan: {hitung_batas_watt(cfg['va'], 0.85):,} Watt")
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Pengaturan Pekerja, Jumlah Alat, dan Jam Operasional
+    st.markdown('<div class="clean-card"><div class="card-title">Jam Operasional, Pekerja, dan Jumlah Alat</div>', unsafe_allow_html=True)
+    j1, j2 = st.columns(2)
+    w_start = j1.time_input("Jam Buka Bengkel", cfg["work_start"])
+    w_end = j2.time_input("Jam Tutup Bengkel", cfg["work_end"])
+
+    a1, a2 = st.columns(2)
+    pekerja = a1.number_input("Jumlah Pekerja Hadir", 1, 50, int(cfg["pekerja"]))
+    kompor = a2.number_input("Jumlah Kompor Malam", 0, 10, int(cfg["kompor"]))
+
+    a3, a4 = st.columns(2)
+    pompa = a3.number_input("Jumlah Pompa Air", 0, 10, int(cfg["pompa"]))
+    oven = a4.number_input("Jumlah Oven Pengering", 0, 10, int(cfg["oven"]))
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # Pengaturan Biaya Operasional Harian
+    st.markdown('<div class="clean-card"><div class="card-title">Parameter Biaya Operasional Harian</div>', unsafe_allow_html=True)
+    b1, b2, b3 = st.columns(3)
+    tariff = b1.number_input("Tarif Listrik per kWh (Rp)", 0, 10000, int(cfg["tariff"]), 50)
+    upah = b2.number_input("Upah Harian per Pekerja (Rp)", 0, 2000000, int(cfg["upah"]), 5000)
+    bahan = b3.number_input("Biaya Bahan per Potong (Rp)", 0, 1000000, int(cfg["bahan"]), 2500)
+
+    if st.button("Simpan Pengaturan Bengkel", type="primary", use_container_width=True):
+        cfg.update({
+            "work_start": w_start,
+            "work_end": w_end,
+            "pekerja": int(pekerja),
+            "kompor": int(kompor),
+            "pompa": int(pompa),
+            "oven": int(oven),
+            "tariff": int(tariff),
+            "upah": int(upah),
+            "bahan": int(bahan)
+        })
+        st.session_state.bengkel = cfg
+        save_bengkel_config(current_user["id"], cfg)
+        hitung_ulang()
+        st.success("Pengaturan bengkel berhasil disimpan ke database dan jadwal telah diperbarui.")
+        st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)

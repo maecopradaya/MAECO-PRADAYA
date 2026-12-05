@@ -1,13 +1,19 @@
-MAECO - SMART BATIK PRODUCTION OPTIMIZER (UPGRADED DASHBOARD)
+MAECO - SISTEM PENGATUR PRODUKSI DAN DAYA LISTRIK BENGKEL BATIK
 
-PEMBARUAN UTAMA:
-1. Folder konfigurasi tema diperbaiki menjadi '.streamlit/config.toml' agar palet warna otomatis aktif saat deploy di Streamlit Cloud.
-2. Executive Dashboard dilengkapi 4 kartu KPI elevated, grafik perbandingan Beban Terjadwal vs. Tanpa Optimasi (Before/After), distribusi energi per mesin, Gantt Chart interaktif, serta panel status MAECO Smart Power Box & pratinjau pesan WhatsApp Gateway.
-3. Halaman Input Produksi dilengkapi Simulasi AI Parser (ekstraksi pesan teks/WA menjadi data pesanan otomatis).
-4. Halaman Jadwal & Energi dilengkapi tombol ekspor JSON siap kirim ke ESP32 Smart Power Box.
+FITUR UTAMA:
+1. Sistem autentikasi (Masuk & Daftar Akun Bengkel Baru) berbasis database SQLite (maeco.db) dengan enkripsi kata sandi PBKDF2-SHA256.
+2. Penyimpanan data terpisah per akun bengkel (pesanan, alat listrik, kapasitas daya PLN, dan riwayat tagihan).
+3. Tampilan responsif untuk telepon seluler dengan bilah pilihan di bagian bawah layar.
+4. Pencatatan pesanan melalui rekaman suara dan pesan suara WhatsApp.
+5. Identifikasi daya listrik peralatan bengkel melalui kamera atau unggahan foto.
+6. Alarm pengingat pergantian alat dengan uji bunyi dan ekspor ke kalender ponsel.
+7. Riwayat tagihan listrik bulanan dan akumulasi penghematan biaya.
+8. Kartu kerja harian berukuran A4 siap cetak untuk ditempel pada ruang produksi.
 
-CARA MENJALANKAN LOKAL:
-1. Ekstrak ZIP ini.
-2. Buka terminal di folder proyek.
-3. Jalankan: pip install -r requirements.txt
-4. Jalankan: streamlit run app.py
+AKUN DEMO BAWAAN:
+Username   : demo
+Kata Sandi : maeco123
+
+CARA MENJALANKAN:
+pip install -r requirements.txt
+streamlit run app.py

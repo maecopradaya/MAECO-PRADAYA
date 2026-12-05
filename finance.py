@@ -4,7 +4,7 @@ def hitung_ekonomi(
     tarif_kwh,
     jumlah_pekerja,
     upah_per_pekerja=100000,
-    biaya_bahan_per_unit=0
+    biaya_bahan_per_unit=25000
 ):
     revenue = (
         int((pesanan["Kuantitas"] * pesanan["Harga Jual"]).sum())
@@ -25,6 +25,7 @@ def hitung_ekonomi(
     profit = revenue - electricity - wages - materials
     margin_pct = (profit / revenue * 100) if revenue > 0 else 0.0
     listrik_per_unit = (electricity / total_qty) if total_qty > 0 else 0.0
+    modal_per_unit = ((electricity + wages + materials) / total_qty) if total_qty > 0 else 0.0
 
     return {
         "Pendapatan": revenue,
@@ -35,5 +36,6 @@ def hitung_ekonomi(
         "Biaya Bahan": materials,
         "Estimasi Profit": profit,
         "Margin (%)": margin_pct,
-        "Listrik per Unit": listrik_per_unit
+        "Listrik per Unit": listrik_per_unit,
+        "Modal per Unit": modal_per_unit
     }
