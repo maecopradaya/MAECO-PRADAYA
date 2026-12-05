@@ -1,0 +1,276 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+    --emerald-950: #091E17;
+    --emerald-900: #0F2E23;
+    --emerald-800: #164635;
+    --emerald-700: #1D634B;
+    --emerald-500: #10B981;
+    --emerald-100: #D1FAE5;
+    --gold-500: #D97706;
+    --gold-400: #F59E0B;
+    --gold-100: #FEF3C7;
+    --slate-900: #0F172A;
+    --slate-600: #475569;
+    --slate-400: #94A3B8;
+    --slate-200: #E2E8F0;
+    --bg-main: #F3F6F5;
+}
+
+html, body, [class*="css"] {
+    font-family: 'Plus Jakarta Sans', sans-serif !important;
+}
+
+.stApp, [data-testid="stAppViewContainer"] {
+    background-color: var(--bg-main);
+}
+
+.block-container {
+    padding: 1.5rem 2.5rem 3rem !important;
+    max-width: 1560px;
+}
+
+/* Sidebar Styling */
+[data-testid="stSidebar"] {
+    background: linear-gradient(180deg, #091E17 0%, #12372A 100%) !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+[data-testid="stSidebar"] h1,
+[data-testid="stSidebar"] h2,
+[data-testid="stSidebar"] h3,
+[data-testid="stSidebar"] p,
+[data-testid="stSidebar"] label,
+[data-testid="stSidebar"] .stMarkdown {
+    color: #ECFDF5 !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stNumberInput"] input,
+[data-testid="stSidebar"] [data-testid="stTimeInput"] input {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+    color: #FFFFFF !important;
+    border: 1px solid rgba(255, 255, 255, 0.2) !important;
+    border-radius: 8px !important;
+}
+
+/* Hero Banner */
+.hero-banner {
+    background: linear-gradient(120deg, #091E17 0%, #154534 55%, #1F6B50 100%);
+    padding: 26px 32px;
+    border-radius: 20px;
+    margin-bottom: 22px;
+    box-shadow: 0 12px 28px -8px rgba(9, 30, 23, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.hero-left {
+    max-width: 780px;
+}
+
+.hero-badge {
+    display: inline-block;
+    background: rgba(245, 158, 11, 0.18);
+    color: #FCD34D;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+}
+
+.hero-banner h1 {
+    color: #FFFFFF !important;
+    font-size: 28px !important;
+    font-weight: 800 !important;
+    margin: 0 0 6px 0 !important;
+    letter-spacing: -0.4px;
+}
+
+.hero-banner p {
+    color: #D1FAE5 !important;
+    font-size: 14px !important;
+    margin: 0 !important;
+    line-height: 1.5;
+}
+
+.hero-status-box {
+    background: rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 14px;
+    padding: 14px 20px;
+    min-width: 240px;
+    color: #FFFFFF;
+}
+
+.hero-status-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #A7F3D0;
+    font-weight: 700;
+}
+
+.hero-status-val {
+    font-size: 20px;
+    font-weight: 800;
+    margin-top: 2px;
+    color: #FFFFFF;
+}
+
+.hero-status-sub {
+    font-size: 12px;
+    color: #D1FAE5;
+    margin-top: 3px;
+}
+
+/* Custom KPI Cards */
+.kpi-card {
+    background: #FFFFFF;
+    border-radius: 16px;
+    padding: 18px 20px;
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+}
+
+.kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
+}
+
+.kpi-accent-green { border-top: 4px solid #10B981; }
+.kpi-accent-gold  { border-top: 4px solid #F59E0B; }
+.kpi-accent-blue  { border-top: 4px solid #0284C7; }
+.kpi-accent-red   { border-top: 4px solid #EF4444; }
+
+.kpi-title {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #64748B;
+    margin-bottom: 6px;
+}
+
+.kpi-value {
+    font-size: 25px;
+    font-weight: 800;
+    color: #0F172A;
+    line-height: 1.2;
+    margin-bottom: 8px;
+}
+
+.kpi-pill {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
+
+.pill-green { background: #DCFCE7; color: #166534; }
+.pill-amber { background: #FEF3C7; color: #92400E; }
+.pill-red   { background: #FEE2E2; color: #991B1B; }
+.pill-blue  { background: #E0F2FE; color: #075985; }
+
+.kpi-sub {
+    font-size: 12px;
+    color: #64748B;
+    margin-top: 6px;
+}
+
+/* Section Card Container */
+.panel-card {
+    background: #FFFFFF;
+    border-radius: 16px;
+    padding: 20px 22px;
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+    margin-bottom: 16px;
+}
+
+.panel-header {
+    font-size: 15px;
+    font-weight: 800;
+    color: #0F2E23;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.panel-sub {
+    font-size: 12.5px;
+    color: #64748B;
+    margin-bottom: 14px;
+}
+
+/* IoT & WhatsApp Preview Box */
+.iot-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 9px 12px;
+    background: #F8FAFC;
+    border-radius: 10px;
+    border: 1px solid #E2E8F0;
+    margin-bottom: 8px;
+    font-size: 13px;
+}
+
+.iot-label {
+    color: #475569;
+    font-weight: 600;
+}
+
+.iot-val {
+    color: #0F172A;
+    font-weight: 800;
+}
+
+.wa-bubble {
+    background: #ECFDF5;
+    border-left: 4px solid #10B981;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    color: #064E3B;
+    line-height: 1.5;
+    margin-top: 10px;
+}
+
+/* Native Streamlit Metric fallback styling */
+[data-testid="stMetric"] {
+    background: #FFFFFF;
+    padding: 16px 18px;
+    border-radius: 14px;
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+.stButton button, [data-testid="stFormSubmitButton"] button, [data-testid="stDownloadButton"] button {
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+    min-height: 42px;
+    transition: all 0.15s ease;
+}
+
+.footer {
+    text-align: center;
+    color: #64748B;
+    font-size: 12px;
+    padding: 28px 0 8px;
+    border-top: 1px solid #E2E8F0;
+    margin-top: 24px;
+}
