@@ -69,7 +69,7 @@ st.markdown(textwrap.dedent("""
 """).strip(), unsafe_allow_html=True)
 
 # Logo MAECO untuk identitas aplikasi
-LOGO_PATH = Path(__file__).parent / "assets" / "maeco_logo.png"
+LOGO_PATH = Path(__file__).parent / "assets" / "maeco_logo.jpeg"
 logo_base64 = base64.b64encode(LOGO_PATH.read_bytes()).decode("utf-8") if LOGO_PATH.exists() else ""
 
 
