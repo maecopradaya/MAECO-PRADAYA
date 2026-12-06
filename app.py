@@ -1,12 +1,13 @@
 import base64
 import html
+import json
 import urllib.parse
 import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
 import plotly.graph_objects as go
 
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from database import (
@@ -291,7 +292,8 @@ def buat_link_whatsapp(res, econ, nama_bengkel):
 
 
 def buat_berkas_kalender_alarm(res):
-    tgl_str = date.today().strftime("%Y%m%d")
+    sekarang_wib = datetime.utcnow() + timedelta(hours=7)
+    tgl_str = sekarang_wib.strftime("%Y%m%d")
     baris = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -302,20 +304,38 @@ def buat_berkas_kalender_alarm(res):
             continue
         mulai_str = r["Mulai"].replace(":", "") + "00"
         selesai_str = r["Selesai"].replace(":", "") + "00"
+
+        jam_selesai_dt = datetime.strptime(f"{tgl_str} {r['Selesai']}", "%Y%m%d %H:%M")
+        peringatan_mati_dt = jam_selesai_dt - timedelta(minutes=5)
+        mati_mulai_str = peringatan_mati_dt.strftime("%H%M%S")
+
         baris.extend([
             "BEGIN:VEVENT",
-            f"UID:maeco-{tgl_str}-{idx}@maeco.my.id",
+            f"UID:maeco-on-{tgl_str}-{idx}@maeco.my.id",
             f"DTSTAMP:{tgl_str}T070000",
             f"DTSTART:{tgl_str}T{mulai_str}",
             f"DTEND:{tgl_str}T{selesai_str}",
-            f"SUMMARY:MAECO - {r['Mesin']} ({r['Tahap']})",
-            f"DESCRIPTION:Nyalakan {r['Mesin']} ({int(r['Daya (Watt)'])} Watt) untuk {r['Kode']} dan matikan tepat pukul {r['Selesai']} WIB.",
+            f"SUMMARY:MAECO - Nyalakan {r['Mesin']} ({r['Tahap']})",
+            f"DESCRIPTION:Nyalakan {r['Mesin']} ({int(r['Daya (Watt)'])} Watt) untuk {r['Kode']}. Matikan pukul {r['Selesai']} WIB.",
             "BEGIN:VALARM",
-            "TRIGGER:-PT10M",
+            "TRIGGER:-PT5M",
             "ACTION:DISPLAY",
-            f"DESCRIPTION:Pengingat 10 menit sebelum {r['Mesin']} dimulai.",
+            f"DESCRIPTION:5 menit lagi nyalakan {r['Mesin']} ({r['Kode']}).",
             "END:VALARM",
-            "END:VEVENT"
+            "END:VEVENT",
+            "BEGIN:VEVENT",
+            f"UID:maeco-off-{tgl_str}-{idx}@maeco.my.id",
+            f"DTSTAMP:{tgl_str}T070000",
+            f"DTSTART:{tgl_str}T{mati_mulai_str}",
+            f"DTEND:{tgl_str}T{selesai_str}",
+            f"SUMMARY:ALARM MATIKAN ALAT - {r['Mesin']} (5 Menit Lagi)",
+            f"DESCRIPTION:5 menit lagi pukul {r['Selesai']} WIB! Segera matikan {r['Mesin']} ({int(r['Daya (Watt)'])} Watt) untuk {r['Kode']}.",
+            "BEGIN:VALARM",
+            "TRIGGER:PT0S",
+            "ACTION:DISPLAY",
+            f"DESCRIPTION:5 menit lagi matikan {r['Mesin']} pukul {r['Selesai']} WIB!",
+            "END:VALARM",
+            "END:VEVENT",
         ])
     baris.append("END:VCALENDAR")
     return "\r\n".join(baris)
@@ -831,44 +851,194 @@ elif page == "Jadwal":
                     unsafe_allow_html=True
                 )
 
-            # Pemutar Bunyi Alarm Interaktif di Browser
+            jadwal_alarm_json = json.dumps(
+                alat_listrik[["Mulai", "Selesai", "Mesin", "Daya (Watt)", "Kode"]].to_dict(orient="records")
+            )
+
             components.html(
-                """
+                f"""
                 <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; margin-top: 6px;">
-                    <button id="btn-alarm" onclick="bunyikanAlarm()" style="
+                    <label for="pilih-nada" style="display:block; font-size:12.5px; font-weight:700; color:#334155; margin-bottom:4px;">
+                        Pilih Jenis Nada Alarm (Durasi Panjang):
+                    </label>
+                    <select id="pilih-nada" style="
                         width: 100%;
-                        background: #0F4C29;
-                        color: #FFFFFF;
-                        border: none;
+                        padding: 10px 12px;
                         border-radius: 10px;
-                        padding: 12px 16px;
+                        border: 1px solid #CBD5E1;
                         font-size: 13.5px;
-                        font-weight: 700;
-                        cursor: pointer;
-                    ">Uji Bunyi Alarm Bengkel</button>
-                    <div id="status-alarm" style="font-size: 12.5px; color: #146C3B; font-weight: 600; margin-top: 6px; text-align: center;"></div>
+                        font-weight: 600;
+                        color: #0F172A;
+                        background: #FFFFFF;
+                        margin-bottom: 8px;
+                    ">
+                        <option value="bengkel">Dering Bengkel Nyaring (6 Detik Berulang)</option>
+                        <option value="sirine">Sirine Peringatan Bertahap (8 Detik)</option>
+                        <option value="lonceng">Lonceng Pengingat Panjang (6 Detik)</option>
+                    </select>
+
+                    <div style="display: flex; gap: 8px;">
+                        <button id="btn-alarm" onclick="bunyikanAlarm('Pengujian suara alarm bengkel')" style="
+                            flex: 2;
+                            background: #0F4C29;
+                            color: #FFFFFF;
+                            border: none;
+                            border-radius: 10px;
+                            padding: 12px 14px;
+                            font-size: 13.5px;
+                            font-weight: 700;
+                            cursor: pointer;
+                        ">Uji Bunyi Alarm</button>
+                        <button id="btn-stop" onclick="hentikanAlarm()" style="
+                            flex: 1;
+                            background: #DC2626;
+                            color: #FFFFFF;
+                            border: none;
+                            border-radius: 10px;
+                            padding: 12px 14px;
+                            font-size: 13.5px;
+                            font-weight: 700;
+                            cursor: pointer;
+                        ">Matikan Suara</button>
+                    </div>
+                    <div id="status-alarm" style="font-size: 12.5px; color: #146C3B; font-weight: 600; margin-top: 8px; text-align: center;">
+                        Pemantau otomatis aktif (WIB) — Alarm berbunyi 5 menit sebelum jam selesai alat.
+                    </div>
                 </div>
+
                 <script>
-                function bunyikanAlarm() {
-                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                    const nada = [880, 1108.73, 1318.51];
-                    nada.forEach((freq, idx) => {
+                const JADWAL_ALAT = {jadwal_alarm_json};
+                let audioCtx = null;
+                let alarmInterval = null;
+                let alarmTimeout = null;
+                const sudahBerbunyi = new Set();
+
+                function hentikanAlarm() {{
+                    if (alarmInterval) {{
+                        clearInterval(alarmInterval);
+                        alarmInterval = null;
+                    }}
+                    if (alarmTimeout) {{
+                        clearTimeout(alarmTimeout);
+                        alarmTimeout = null;
+                    }}
+                    if (audioCtx && audioCtx.state !== 'closed') {{
+                        audioCtx.close().catch(() => {{}});
+                        audioCtx = null;
+                    }}
+                    const st = document.getElementById('status-alarm');
+                    st.style.color = '#146C3B';
+                    st.innerText = 'Alarm dimatikan. Pemantau 5 menit sebelum alat mati tetap aktif.';
+                }}
+
+                function mainkanSatuSiklus(ctx, jenis) {{
+                    const now = ctx.currentTime;
+                    if (jenis === 'bengkel') {{
+                        // Pola 4 ketukan nyaring bergantian (880Hz - 1175Hz)
+                        const pola = [880, 1174.66, 880, 1174.66];
+                        pola.forEach((freq, i) => {{
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'triangle';
+                            osc.frequency.setValueAtTime(freq, now + i * 0.22);
+                            gain.gain.setValueAtTime(0.45, now + i * 0.22);
+                            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.22 + 0.19);
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(now + i * 0.22);
+                            osc.stop(now + i * 0.22 + 0.20);
+                        }});
+                    }} else if (jenis === 'sirine') {{
+                        // Sirine naik-turun selama 1.4 detik per siklus
                         const osc = ctx.createOscillator();
                         const gain = ctx.createGain();
-                        osc.type = 'sine';
-                        osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.25);
-                        gain.gain.setValueAtTime(0.25, ctx.currentTime + idx * 0.25);
-                        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.25 + 0.45);
+                        osc.type = 'sawtooth';
+                        osc.frequency.setValueAtTime(620, now);
+                        osc.frequency.linearRampToValueAtTime(1240, now + 0.7);
+                        osc.frequency.linearRampToValueAtTime(620, now + 1.4);
+                        gain.gain.setValueAtTime(0.28, now);
+                        gain.gain.exponentialRampToValueAtTime(0.01, now + 1.42);
                         osc.connect(gain);
                         gain.connect(ctx.destination);
-                        osc.start(ctx.currentTime + idx * 0.25);
-                        osc.stop(ctx.currentTime + idx * 0.25 + 0.45);
-                    });
-                    document.getElementById('status-alarm').innerText = 'Suara alarm berhasil diuji. Pengingat siap berbunyi pada jam pergantian alat.';
-                }
+                        osc.start(now);
+                        osc.stop(now + 1.45);
+                    }} else {{
+                        // Melodi lonceng 5 nada panjang
+                        const nada = [659.25, 830.61, 987.77, 1318.51, 987.77];
+                        nada.forEach((freq, i) => {{
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = 'sine';
+                            osc.frequency.setValueAtTime(freq, now + i * 0.24);
+                            gain.gain.setValueAtTime(0.42, now + i * 0.24);
+                            gain.gain.exponentialRampToValueAtTime(0.005, now + i * 0.24 + 0.35);
+                            osc.connect(gain);
+                            gain.connect(ctx.destination);
+                            osc.start(now + i * 0.24);
+                            osc.stop(now + i * 0.24 + 0.36);
+                        }});
+                    }}
+                }}
+
+                function bunyikanAlarm(pesanStatus) {{
+                    hentikanAlarm();
+                    const jenis = document.getElementById('pilih-nada').value;
+                    const durasiMs = jenis === 'sirine' ? 8000 : 6500;
+                    const jedaMs = jenis === 'sirine' ? 1600 : 1250;
+
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    if (audioCtx.state === 'suspended') {{
+                        audioCtx.resume();
+                    }}
+
+                    mainkanSatuSiklus(audioCtx, jenis);
+                    alarmInterval = setInterval(() => {{
+                        if (audioCtx) mainkanSatuSiklus(audioCtx, jenis);
+                    }}, jedaMs);
+
+                    alarmTimeout = setTimeout(() => {{
+                        hentikanAlarm();
+                    }}, durasiMs);
+
+                    const st = document.getElementById('status-alarm');
+                    st.style.color = '#B45309';
+                    st.innerText = pesanStatus;
+                }}
+
+                function menitKeHHMM(totalMenit) {{
+                    const mNorm = ((totalMenit % 1440) + 1440) % 1440;
+                    const hh = String(Math.floor(mNorm / 60)).padStart(2, '0');
+                    const mm = String(mNorm % 60).padStart(2, '0');
+                    return `${{hh}}:${{mm}}`;
+                }}
+
+                function cekJadwalWIB() {{
+                    const parts = new Intl.DateTimeFormat('en-GB', {{
+                        timeZone: 'Asia/Jakarta',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false
+                    }}).formatToParts(new Date());
+                    const jam = parts.find(p => p.type === 'hour').value;
+                    const menit = parts.find(p => p.type === 'minute').value;
+                    const sekarangHHMM = `${{jam}}:${{menit}}`;
+
+                    JADWAL_ALAT.forEach((item, idx) => {{
+                        const [sJam, sMnt] = item.Selesai.split(':').map(Number);
+                        const waktuPeringatan = menitKeHHMM(sJam * 60 + sMnt - 5);
+                        const kunci = `${{idx}}-${{waktuPeringatan}}`;
+
+                        if (sekarangHHMM === waktuPeringatan && !sudahBerbunyi.has(kunci)) {{
+                            sudahBerbunyi.add(kunci);
+                            bunyikanAlarm(`PERINGATAN 5 MENIT LAGI: Matikan ${{item.Mesin}} pukul ${{item.Selesai}} WIB (${{item.Kode}})!`);
+                        }}
+                    }});
+                }}
+
+                setInterval(cekJadwalWIB, 5000);
                 </script>
                 """,
-                height=72
+                height=155
             )
 
             ics_data = buat_berkas_kalender_alarm(result)
