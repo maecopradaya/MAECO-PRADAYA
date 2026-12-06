@@ -1192,43 +1192,43 @@ elif page == "Riwayat":
     # Form Catat Tagihan Bulan Baru
     st.markdown('<div class="clean-card"><div class="card-title">Catat Tagihan Listrik Bulanan Baru</div>', unsafe_allow_html=True)
     with st.form("form_tagihan", clear_on_submit=True):
-    t1, t2 = st.columns(2)
-    bulan_baru = t1.text_input(
-        "Nama Bulan dan Tahun",
-        value="",
-        placeholder="Contoh: Januari 2027"
-    )
-    prod_baru = t2.number_input(
-        "Total Produksi Bulanan (Potong)",
-        min_value=1,
-        max_value=100000,
-        value=None,
-        step=10,
-        placeholder="Contoh: 520"
-    )
+        t1, t2 = st.columns(2)
+        bulan_baru = t1.text_input(
+            "Nama Bulan dan Tahun",
+            value="",
+            placeholder="Contoh: Januari 2027"
+        )
+        prod_baru = t2.number_input(
+            "Total Produksi Bulanan (Potong)",
+            min_value=1,
+            max_value=100000,
+            value=None,
+            step=10,
+            placeholder="Contoh: 520"
+        )
 
-    t3, t4 = st.columns(2)
-    sebelum_baru = t3.number_input(
-        "Perkiraan Tagihan Sebelumnya (Rp)",
-        min_value=0,
-        max_value=100000000,
-        value=None,
-        step=10000,
-        placeholder="Contoh: 820000"
-    )
-    sesudah_baru = t4.number_input(
-        "Tagihan Listrik Aktual (Rp)",
-        min_value=0,
-        max_value=100000000,
-        value=None,
-        step=10000,
-        placeholder="Contoh: 580000"
-    )
+        t3, t4 = st.columns(2)
+        sebelum_baru = t3.number_input(
+            "Perkiraan Tagihan Sebelumnya (Rp)",
+            min_value=0,
+            max_value=100000000,
+            value=None,
+            step=10000,
+            placeholder="Contoh: 820000"
+        )
+        sesudah_baru = t4.number_input(
+            "Tagihan Listrik Aktual (Rp)",
+            min_value=0,
+            max_value=100000000,
+            value=None,
+            step=10000,
+            placeholder="Contoh: 580000"
+        )
 
-    if st.form_submit_button("Simpan Catatan Tagihan", type="primary", use_container_width=True):
-        if not bulan_baru.strip() or prod_baru is None or sebelum_baru is None or sesudah_baru is None:
-            st.warning("Lengkapi seluruh kolom catatan tagihan terlebih dahulu.")
-            st.stop()
+        if st.form_submit_button("Simpan Catatan Tagihan", type="primary", use_container_width=True):
+            if not bulan_baru.strip() or prod_baru is None or sebelum_baru is None or sesudah_baru is None:
+                st.warning("Lengkapi seluruh kolom catatan tagihan terlebih dahulu.")
+                st.stop()
             baris_baru = pd.DataFrame([{
                 "Bulan": bulan_baru,
                 "Produksi (Potong)": int(prod_baru),
