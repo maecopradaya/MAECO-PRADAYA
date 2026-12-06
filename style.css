@@ -55,12 +55,12 @@ html, body, [class*="css"] {
 }
 
 .brand-tagline {
-    font-size: 13px;
-    color: #475569;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 800;
+    color: #0F4C29;
     border-left: 2px solid #E2E8F0;
-    padding-left: 12px;
-    line-height: 1.35;
+    padding-left: 14px;
+    line-height: 1.25;
 }
 
 .status-badge-ok {
@@ -399,8 +399,10 @@ div[data-testid="stVerticalBlock"]:has(> div.element-container #maeco-nav-anchor
         height: 34px;
     }
 
-    .brand-tagline {
-        display: none;
+   .brand-tagline {
+        display: block !important;
+        font-size: 16px;
+        padding-left: 10px;
     }
 
     .status-badge-ok, .status-badge-warn {
