@@ -82,10 +82,8 @@ def render_auth_page(logo_b64: str):
         f"""
         <div class="auth-hero">
             {logo_html}
-            <div class="auth-title">Masuk ke Sistem MAECO</div>
             <div class="auth-subtitle">
-                Sistem Pengatur Jadwal Alat dan Daya Listrik Bengkel Batik<br>
-                Data pesanan, alat listrik, dan riwayat tagihan tersimpan aman pada akun bengkel Anda.
+                Sistem Pengatur Jadwal Alat dan Daya Listrik
             </div>
         </div>
         """,
@@ -101,7 +99,7 @@ def render_auth_page(logo_b64: str):
                 login_user = st.text_input("Username", placeholder="Masukkan username bengkel")
                 login_pass = st.text_input("Kata Sandi", type="password", placeholder="Masukkan kata sandi")
                 submitted_login = st.form_submit_button(
-                    "Masuk ke Bengkel", type="primary", use_container_width=True
+                    "Masuk", type="primary", use_container_width=True
                 )
 
                 if submitted_login:
@@ -118,7 +116,7 @@ def render_auth_page(logo_b64: str):
             st.markdown(
                 """
                 <div class="demo-hint">
-                    <strong>Akun Demo Siap Pakai:</strong><br>
+                    <strong>Akun Demo:</strong><br>
                     Username: <code>demo</code> &nbsp;|&nbsp; Kata Sandi: <code>maeco123</code>
                 </div>
                 """,
@@ -176,7 +174,6 @@ def render_auth_page(logo_b64: str):
                             st.rerun()
                         else:
                             st.error(msg)
-
 
 logo_b64 = load_logo_base64()
 
