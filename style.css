@@ -616,3 +616,28 @@ section.main > div.block-container {
         flex-wrap: wrap !important;
     }
 }
+
+/* =====================================================
+   SEMBUNYIKAN TOOLBAR BAWAAN STREAMLIT & MANAGE APP
+   ===================================================== */
+header[data-testid="stHeader"],
+[data-testid="stToolbar"],
+[data-testid="stToolbarActions"],
+[data-testid="stDecoration"],
+[data-testid="stStatusWidget"],
+#MainMenu,
+footer,
+[data-testid="manage-app-button"],
+.stDeployButton,
+div[class*="viewerBadge"],
+div[class*="StatusWidget"] {
+    display: none !important;
+    visibility: hidden !important;
+}
+
+.auth-subtitle {
+    font-size: 14px;
+    font-weight: 600;
+    color: #334155;
+    margin-top: 2px;
+}
