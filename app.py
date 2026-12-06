@@ -858,24 +858,9 @@ elif page == "Jadwal":
             components.html(
                 f"""
                 <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; margin-top: 6px;">
-                    <label for="pilih-nada" style="display:block; font-size:12.5px; font-weight:700; color:#334155; margin-bottom:4px;">
-                        Pilih Jenis Nada Alarm (Durasi Panjang):
-                    </label>
-                    <select id="pilih-nada" style="
-                        width: 100%;
-                        padding: 10px 12px;
-                        border-radius: 10px;
-                        border: 1px solid #CBD5E1;
-                        font-size: 13.5px;
-                        font-weight: 600;
-                        color: #0F172A;
-                        background: #FFFFFF;
-                        margin-bottom: 8px;
-                    ">
-                        <option value="bengkel">Dering Bengkel Nyaring (6 Detik Berulang)</option>
-                        <option value="sirine">Sirine Peringatan Bertahap (8 Detik)</option>
-                        <option value="lonceng">Lonceng Pengingat Panjang (6 Detik)</option>
-                    </select>
+                    <div style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:6px;">
+                        Pilih Jenis Nada Alarm
+                    </div>
 
                     <div style="display: flex; gap: 8px;">
                         <button id="btn-alarm" onclick="bunyikanAlarm('Pengujian suara alarm bengkel')" style="
@@ -931,74 +916,38 @@ elif page == "Jadwal":
                     st.innerText = 'Alarm dimatikan. Pemantau 5 menit sebelum alat mati tetap aktif.';
                 }}
 
-                function mainkanSatuSiklus(ctx, jenis) {{
+                function mainkanNadaLonceng(ctx) {{
                     const now = ctx.currentTime;
-                    if (jenis === 'bengkel') {{
-                        // Pola 4 ketukan nyaring bergantian (880Hz - 1175Hz)
-                        const pola = [880, 1174.66, 880, 1174.66];
-                        pola.forEach((freq, i) => {{
-                            const osc = ctx.createOscillator();
-                            const gain = ctx.createGain();
-                            osc.type = 'triangle';
-                            osc.frequency.setValueAtTime(freq, now + i * 0.22);
-                            gain.gain.setValueAtTime(0.45, now + i * 0.22);
-                            gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.22 + 0.19);
-                            osc.connect(gain);
-                            gain.connect(ctx.destination);
-                            osc.start(now + i * 0.22);
-                            osc.stop(now + i * 0.22 + 0.20);
-                        }});
-                    }} else if (jenis === 'sirine') {{
-                        // Sirine naik-turun selama 1.4 detik per siklus
+                    const nada = [659.25, 830.61, 987.77, 1318.51, 987.77];
+                    nada.forEach((freq, i) => {{
                         const osc = ctx.createOscillator();
                         const gain = ctx.createGain();
-                        osc.type = 'sawtooth';
-                        osc.frequency.setValueAtTime(620, now);
-                        osc.frequency.linearRampToValueAtTime(1240, now + 0.7);
-                        osc.frequency.linearRampToValueAtTime(620, now + 1.4);
-                        gain.gain.setValueAtTime(0.28, now);
-                        gain.gain.exponentialRampToValueAtTime(0.01, now + 1.42);
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, now + i * 0.24);
+                        gain.gain.setValueAtTime(0.42, now + i * 0.24);
+                        gain.gain.exponentialRampToValueAtTime(0.005, now + i * 0.24 + 0.35);
                         osc.connect(gain);
                         gain.connect(ctx.destination);
-                        osc.start(now);
-                        osc.stop(now + 1.45);
-                    }} else {{
-                        // Melodi lonceng 5 nada panjang
-                        const nada = [659.25, 830.61, 987.77, 1318.51, 987.77];
-                        nada.forEach((freq, i) => {{
-                            const osc = ctx.createOscillator();
-                            const gain = ctx.createGain();
-                            osc.type = 'sine';
-                            osc.frequency.setValueAtTime(freq, now + i * 0.24);
-                            gain.gain.setValueAtTime(0.42, now + i * 0.24);
-                            gain.gain.exponentialRampToValueAtTime(0.005, now + i * 0.24 + 0.35);
-                            osc.connect(gain);
-                            gain.connect(ctx.destination);
-                            osc.start(now + i * 0.24);
-                            osc.stop(now + i * 0.24 + 0.36);
-                        }});
-                    }}
+                        osc.start(now + i * 0.24);
+                        osc.stop(now + i * 0.24 + 0.36);
+                    }});
                 }}
 
                 function bunyikanAlarm(pesanStatus) {{
                     hentikanAlarm();
-                    const jenis = document.getElementById('pilih-nada').value;
-                    const durasiMs = jenis === 'sirine' ? 8000 : 6500;
-                    const jedaMs = jenis === 'sirine' ? 1600 : 1250;
-
                     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
                     if (audioCtx.state === 'suspended') {{
                         audioCtx.resume();
                     }}
 
-                    mainkanSatuSiklus(audioCtx, jenis);
+                    mainkanNadaLonceng(audioCtx);
                     alarmInterval = setInterval(() => {{
-                        if (audioCtx) mainkanSatuSiklus(audioCtx, jenis);
-                    }}, jedaMs);
+                        if (audioCtx) mainkanNadaLonceng(audioCtx);
+                    }}, 1250);
 
                     alarmTimeout = setTimeout(() => {{
                         hentikanAlarm();
-                    }}, durasiMs);
+                    }}, 6500);
 
                     const st = document.getElementById('status-alarm');
                     st.style.color = '#B45309';
@@ -1038,7 +987,7 @@ elif page == "Jadwal":
                 setInterval(cekJadwalWIB, 5000);
                 </script>
                 """,
-                height=155
+                height=115
             )
 
             ics_data = buat_berkas_kalender_alarm(result)
@@ -1052,13 +1001,11 @@ elif page == "Jadwal":
         st.markdown("</div>", unsafe_allow_html=True)
 
         # Fitur Cetak Kartu Kerja Harian
+        # Fitur Cetak Kartu Kerja Harian
         st.markdown(
             """
             <div class="clean-card">
-                <div class="card-title">Kartu Kerja Harian Bengkel (Siap Cetak)</div>
-                <div class="card-subtitle">
-                    Kartu panduan ringkas berukuran kertas A4 untuk ditempel pada dinding ruang produksi agar mudah dibaca seluruh perajin.
-                </div>
+                <div class="card-title">Kartu Kerja Harian Bengkel</div>
             """,
             unsafe_allow_html=True
         )
@@ -1109,6 +1056,16 @@ elif page == "Jadwal":
             """,
             unsafe_allow_html=True
         )
+
+        html_kartu = buat_html_kartu_cetak(result, economics, logo_b64, current_user["nama_bengkel"])
+        st.download_button(
+            "Unduh Kartu Kerja",
+            html_kartu.encode("utf-8"),
+            f"kartu_kerja_maeco_{date.today().strftime('%Y%m%d')}.html",
+            "text/html",
+            use_container_width=True
+        )
+        st.markdown("</div>", unsafe_allow_html=True)
 
         html_kartu = buat_html_kartu_cetak(result, economics, logo_b64, current_user["nama_bengkel"])
         c_print1, c_print2 = st.columns(2)
