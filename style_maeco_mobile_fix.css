@@ -1,0 +1,118 @@
+/* MAECO — responsive layout for desktop and mobile */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --maeco-green: #176b4b;
+  --maeco-dark: #103b2d;
+  --maeco-gold: #d99b22;
+  --maeco-bg: #f4f7f5;
+  --maeco-border: #dfe8e3;
+}
+
+html, body, [class*="css"] { font-family: Inter, sans-serif !important; }
+.stApp, [data-testid="stAppViewContainer"] { background: var(--maeco-bg); }
+
+/* Streamlit's top toolbar/header must not overlap the app content. */
+[data-testid="stAppViewBlockContainer"],
+.main .block-container,
+.block-container {
+  width: 100% !important;
+  max-width: 1440px !important;
+  padding-top: 3.25rem !important;
+  padding-bottom: 2rem !important;
+  padding-left: clamp(1rem, 3vw, 2.5rem) !important;
+  padding-right: clamp(1rem, 3vw, 2.5rem) !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+/* Hero / brand area used by app.py */
+.hero-banner {
+  box-sizing: border-box;
+  width: 100%;
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  padding: 1.75rem;
+  margin: 0 0 1.25rem 0;
+  border-radius: 20px;
+  background: linear-gradient(120deg, #103b2d 0%, #176b4b 70%, #247858 100%);
+  color: #fff;
+}
+.hero-left { flex: 1 1 320px; min-width: 0; max-width: 760px; }
+.hero-logo { display: block; width: min(190px, 55%); max-height: 76px; height: auto; object-fit: contain; object-position: left center; margin: 0 0 12px; }
+.hero-badge { display: inline-block; max-width: 100%; color: #f7d66c; font-size: 11px; font-weight: 800; letter-spacing: 1.5px; line-height: 1.4; margin-bottom: 12px; }
+.hero-banner h1 { color: #fff !important; font-size: clamp(1.5rem, 3vw, 2.35rem) !important; line-height: 1.2 !important; margin: 0 0 12px !important; overflow-wrap: anywhere; }
+.hero-banner p { color: #e2f4eb !important; font-size: 15px; line-height: 1.65; margin: 0; }
+.hero-status-box { box-sizing: border-box; flex: 0 1 260px; min-width: 220px; padding: 18px; border: 1px solid rgba(255,255,255,.22); border-radius: 16px; background: rgba(255,255,255,.10); }
+.hero-status-label { color: #bdebd5; font-size: 12px; font-weight: 700; line-height: 1.4; }
+.hero-status-val { color: #fff; font-size: 27px; font-weight: 800; line-height: 1.25; margin: 7px 0; }
+.hero-status-sub { color: #e5f5ec; font-size: 13px; line-height: 1.45; }
+
+/* Summary cards and content panels */
+.kpi-card, .panel-card { box-sizing: border-box; width: 100%; min-width: 0; background: #fff; border: 1px solid var(--maeco-border); border-radius: 15px; padding: 17px; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(16,59,45,.04); }
+.kpi-card { border-top: 4px solid var(--maeco-green); }
+.kpi-accent-green { border-top-color: #159565; }
+.kpi-accent-gold { border-top-color: #e6a11a; }
+.kpi-accent-blue { border-top-color: #1684b8; }
+.kpi-accent-red { border-top-color: #dc4545; }
+.kpi-title { color: #64748b; font-size: 12px; font-weight: 800; line-height: 1.4; margin-bottom: 8px; }
+.kpi-value { color: #111827; font-size: clamp(21px, 2vw, 29px); font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; margin-bottom: 9px; }
+.kpi-pill { display: inline-block; max-width: 100%; padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.pill-green { background: #dcfce7; color: #166534; }
+.pill-red { background: #fee2e2; color: #991b1b; }
+.pill-amber { background: #fef3c7; color: #92400e; }
+.pill-blue { background: #e0f2fe; color: #075985; }
+.kpi-sub, .panel-sub { color: #64748b; font-size: 12px; line-height: 1.5; margin-top: 8px; }
+.panel-header { color: var(--maeco-dark); font-size: 16px; font-weight: 800; line-height: 1.4; margin-bottom: 5px; }
+.iot-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid #e8eeeb; }
+.iot-label { color: #64748b; font-size: 12px; flex: 1 1 45%; }
+.iot-val { color: #1f2937; font-size: 12px; font-weight: 700; text-align: right; flex: 1 1 55%; overflow-wrap: anywhere; }
+.wa-bubble { background: #ecfdf5; color: #14532d; border-left: 4px solid #10b981; border-radius: 12px; padding: 13px; margin-top: 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.footer { text-align: center; color: #64748b; font-size: 12px; padding: 20px 0 8px; }
+
+/* Streamlit widgets */
+[data-testid="stMetric"] { min-width: 0; background: #fff; padding: 12px; border: 1px solid var(--maeco-border); border-radius: 13px; }
+[data-testid="stPlotlyChart"], [data-testid="stDataFrame"] { width: 100% !important; max-width: 100% !important; }
+.stButton button, [data-testid="stFormSubmitButton"] button, [data-testid="stDownloadButton"] button { min-height: 42px; border-radius: 10px; font-weight: 600; }
+
+@media (max-width: 768px) {
+  [data-testid="stAppViewBlockContainer"], .main .block-container, .block-container {
+    padding-top: 3.75rem !important;
+    padding-bottom: 1.5rem !important;
+    padding-left: .85rem !important;
+    padding-right: .85rem !important;
+  }
+  .hero-banner { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 17px 15px; margin-top: 0 !important; margin-bottom: 14px; border-radius: 15px; }
+  .hero-left { flex: 1 1 auto; width: 100%; max-width: none; }
+  .hero-logo { width: min(150px, 48%); max-height: 58px; margin-bottom: 9px; }
+  .hero-badge { font-size: 9px; letter-spacing: .9px; margin-bottom: 8px; }
+  .hero-banner h1 { font-size: 22px !important; line-height: 1.25 !important; margin-bottom: 8px !important; }
+  .hero-banner p { font-size: 13px; line-height: 1.5; }
+  .hero-status-box { width: 100%; min-width: 0; flex: 1 1 auto; padding: 12px 13px; }
+  .hero-status-val { font-size: 22px; }
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap !important; gap: .55rem !important; }
+  [data-testid="stHorizontalBlock"] > [data-testid="column"] { flex: 1 1 100% !important; width: 100% !important; min-width: 100% !important; }
+  .kpi-card, .panel-card { padding: 13px 14px; margin-bottom: 9px; border-radius: 13px; }
+  .kpi-title { font-size: 11px; }
+  .kpi-value { font-size: 22px; }
+  .kpi-sub, .panel-sub { font-size: 11px; }
+  .panel-header { font-size: 14px; }
+  [data-testid="stMetric"] { padding: 10px; }
+  [data-testid="stPlotlyChart"] { overflow-x: auto; }
+  [data-testid="stSidebar"] { min-width: 0 !important; }
+  h1 { font-size: 1.5rem !important; }
+  h2 { font-size: 1.3rem !important; }
+  h3 { font-size: 1.12rem !important; }
+  button, [data-testid="stDownloadButton"] button { min-height: 44px !important; }
+}
+
+@media (max-width: 380px) {
+  [data-testid="stAppViewBlockContainer"], .main .block-container, .block-container { padding-left: .65rem !important; padding-right: .65rem !important; }
+  .hero-banner { padding: 14px 12px; }
+  .hero-banner h1 { font-size: 20px !important; }
+  .kpi-value { font-size: 20px; }
+}
