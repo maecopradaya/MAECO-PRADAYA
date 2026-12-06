@@ -69,8 +69,105 @@ def logout_user():
         "hasil_jadwal",
         "pesan_jadwal",
         "welcome_msg",
+        "show_tutorial",
+        "tutorial_step",
+        "tutorial_checked_user",
     ]:
         st.session_state.pop(key, None)
+
+
+LANGKAH_TUTORIAL = [
+    {
+        "judul": "1. Atur Profil & Daya Listrik Bengkel (Menu Bengkel)",
+        "menu": "Bengkel",
+        "ringkasan": "Langkah pertama sebelum membuat jadwal adalah memastikan kapasitas listrik dan daftar alat bengkel sudah sesuai.",
+        "poin": [
+            "Pilih kapasitas daya meteran listrik bengkel (misalnya 900 VA, 1.300 VA, atau 2.200 VA).",
+            "Atur jam mulai dan jam selesai kerja harian bengkel.",
+            "Periksa daftar alat produksi (seperti Kompor Malam, Oven Pengering, atau Pompa Air) beserta daya Watt masing-masing."
+        ]
+    },
+    {
+        "judul": "2. Masukkan Daftar Pesanan Kain (Menu Pesanan)",
+        "menu": "Pesanan",
+        "ringkasan": "Catat seluruh pesanan batik yang harus dikerjakan agar sistem dapat menghitung durasi dan kebutuhan alatnya.",
+        "poin": [
+            "Gunakan fitur Pesan Suara WhatsApp untuk merekam atau mengunggah perintah pesanan secara cepat.",
+            "Atau isi formulir Tambah Pesanan dengan memilih jenis batik, jumlah potong, harga jual per potong, dan batas waktu selesai."
+        ]
+    },
+    {
+        "judul": "3. Susun Jadwal & Nyalakan Alarm Alat (Menu Jadwal)",
+        "menu": "Jadwal",
+        "ringkasan": "Sistem akan mengatur urutan pemakaian alat agar alat berdaya besar tidak menyala bersamaan dan listrik tidak anjlok.",
+        "poin": [
+            "Tekan tombol Susun Ulang Jadwal Produksi untuk mendapatkan pembagian jam nyala tiap alat.",
+            "Gunakan fitur Alarm Pengingat yang otomatis berbunyi 5 menit sebelum jam selesai alat agar listrik tidak terbuang.",
+            "Tekan Unduh Kartu Kerja untuk mencetak panduan jadwal bagi perajin di ruang produksi."
+        ]
+    },
+    {
+        "judul": "4. Pantau Ringkasan Hari Ini (Menu Beranda)",
+        "menu": "Beranda",
+        "ringkasan": "Gunakan halaman Beranda sebagai papan pantau cepat setiap kali membuka aplikasi.",
+        "poin": [
+            "Lihat ringkasan daya listrik tertinggi, penghematan lonjakan daya, dan perkiraan laba bersih harian.",
+            "Pantau urutan kerja dan grafik pemakaian listrik bengkel dalam satu tampilan ringkas."
+        ]
+    },
+    {
+        "judul": "5. Catat Tagihan Listrik Bulanan (Menu Riwayat)",
+        "menu": "Riwayat",
+        "ringkasan": "Evaluasi penghematan biaya listrik bengkel setiap bulan setelah menerapkan penjadwalan alat.",
+        "poin": [
+            "Masukkan nama bulan, total produksi bulanan, perkiraan tagihan sebelumnya, dan tagihan listrik aktual.",
+            "Pantau grafik perbandingan biaya untuk melihat selisih penghematan listrik bengkel Anda."
+        ]
+    }
+]
+
+
+@st.dialog("Panduan Penggunaan Aplikasi MAECO")
+def render_tutorial_dialog():
+    step = st.session_state.get("tutorial_step", 1)
+    total = len(LANGKAH_TUTORIAL)
+    data = LANGKAH_TUTORIAL[step - 1]
+
+    st.progress(step / total)
+    st.caption(f"Langkah {step} dari {total} • Buka menu: **{data['menu']}**")
+    st.subheader(data["judul"])
+    st.write(data["ringkasan"])
+
+    for item in data["poin"]:
+        st.markdown(f"- {item}")
+
+    st.divider()
+    col_kiri, col_tengah, col_kanan = st.columns([1.2, 1.2, 1.4])
+
+    with col_kiri:
+        if step > 1:
+            if st.button("Sebelumnya", use_container_width=True):
+                st.session_state.tutorial_step = step - 1
+        else:
+            if st.button("Lewati", use_container_width=True):
+                st.session_state.show_tutorial = False
+                st.rerun()
+
+    with col_tengah:
+        if step > 1:
+            if st.button("Tutup", use_container_width=True):
+                st.session_state.show_tutorial = False
+                st.rerun()
+
+    with col_kanan:
+        if step < total:
+            if st.button("Lanjut", type="primary", use_container_width=True):
+                st.session_state.tutorial_step = step + 1
+        else:
+            if st.button("Selesai & Mulai", type="primary", use_container_width=True):
+                st.session_state.show_tutorial = False
+                st.session_state.tutorial_step = 1
+                st.rerun()
 
 
 def render_auth_page(logo_b64: str):
@@ -169,12 +266,15 @@ def render_auth_page(logo_b64: str):
                             st.session_state.user = user_data
                             st.session_state.loaded_user_id = None
                             st.session_state.hasil_jadwal = None
+                            st.session_state.show_tutorial = True
+                            st.session_state.tutorial_step = 1
                             st.session_state.welcome_msg = (
                                 f"Akun '{user_data['nama_bengkel']}' berhasil dibuat dan siap digunakan!"
                             )
                             st.rerun()
                         else:
                             st.error(msg)
+
 
 logo_b64 = load_logo_base64()
 
@@ -209,6 +309,18 @@ if "transkrip_suara" not in st.session_state:
 
 if "alarm_aktif" not in st.session_state:
     st.session_state.alarm_aktif = True
+
+if "show_tutorial" not in st.session_state:
+    st.session_state.show_tutorial = False
+
+if "tutorial_step" not in st.session_state:
+    st.session_state.tutorial_step = 1
+
+if st.session_state.get("tutorial_checked_user") != current_user["id"]:
+    st.session_state.tutorial_checked_user = current_user["id"]
+    if st.session_state.pesanan.empty:
+        st.session_state.show_tutorial = True
+        st.session_state.tutorial_step = 1
 
 
 # =====================================================
@@ -465,6 +577,16 @@ st.markdown(
     unsafe_allow_html=True
 )
 
+_, col_panduan = st.columns([4, 1.3])
+with col_panduan:
+    if st.button("Panduan Penggunaan", use_container_width=True):
+        st.session_state.tutorial_step = 1
+        st.session_state.show_tutorial = True
+        st.rerun()
+
+if st.session_state.get("show_tutorial", False):
+    render_tutorial_dialog()
+
 if "welcome_msg" in st.session_state and st.session_state.welcome_msg:
     st.toast(st.session_state.welcome_msg)
     st.session_state.welcome_msg = ""
@@ -679,7 +801,7 @@ elif page == "Pesanan":
         placeholder="Contoh: Pesan 45 potong batik cap harga jual per potong 80 ribu tenggat 3 hari lagi"
     )
     st.session_state.transkrip_suara = teks_pesanan
-    
+
     if st.button("Masukkan ke Daftar Pesanan", type="primary", use_container_width=True):
         parsed = ekstrak_pesanan_dari_teks(teks_pesanan)
         if not parsed:
@@ -995,7 +1117,7 @@ elif page == "Jadwal":
             )
         st.markdown("</div>", unsafe_allow_html=True)
 
-       # Fitur Cetak Kartu Kerja Harian
+        # Fitur Cetak Kartu Kerja Harian
         st.markdown(
             """
             <div class="clean-card">
@@ -1105,7 +1227,6 @@ elif page == "Riwayat":
         ])
 
     df_gabung["Penghematan (Rp)"] = df_gabung["Tagihan Sebelum (Rp)"] - df_gabung["Tagihan Sesudah (Rp)"]
-
 
     total_hemat = int(df_gabung["Penghematan (Rp)"].sum()) if not df_gabung.empty else 0
     total_sebelum = int(df_gabung["Tagihan Sebelum (Rp)"].sum()) if not df_gabung.empty else 0
