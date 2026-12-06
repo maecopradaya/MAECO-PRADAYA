@@ -433,8 +433,7 @@ st.markdown(
         <div class="brand-left">
             {logo_img_html}
             <div class="brand-tagline">
-                <strong>{esc_bengkel}</strong><br>
-                Sistem Pengatur Jadwal Alat dan Daya Listrik
+                {esc_bengkel}
             </div>
         </div>
         <div class="brand-right">
