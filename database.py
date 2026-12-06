@@ -1,81 +1,21 @@
 import hashlib
 import hmac
-import os
 import re
 import secrets
 import sqlite3
-from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import pandas as pd
 
-try:
-    import streamlit as st
-except ImportError:
-    st = None
-
-try:
-    import psycopg2
-    from psycopg2.extras import RealDictCursor
-except ImportError:
-    psycopg2 = None
-    RealDictCursor = None
-
 DB_PATH = Path(__file__).with_name("maeco.db")
-_INITIALIZED = False
 
 
-def _get_database_url() -> str | None:
-    url = os.getenv("DATABASE_URL")
-    if not url and st is not None:
-        try:
-            url = st.secrets.get("DATABASE_URL")
-        except Exception:
-            url = None
-    if url and str(url).strip():
-        clean_url = str(url).strip()
-        if clean_url.startswith("postgres://"):
-            clean_url = "postgresql://" + clean_url[len("postgres://") :]
-        return clean_url
-    return None
-
-
-@contextmanager
-def get_cursor():
-    db_url = _get_database_url()
-    if db_url:
-        if psycopg2 is None:
-            raise RuntimeError(
-                "Library psycopg2-binary belum terpasang. Tambahkan psycopg2-binary ke requirements.txt."
-            )
-        conn = psycopg2.connect(db_url, cursor_factory=RealDictCursor)
-        try:
-            with conn.cursor() as cur:
-                yield cur, True
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-    else:
-        conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
-        try:
-            cur = conn.cursor()
-            yield cur, False
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-
-
-def _sql(query: str, is_pg: bool) -> str:
-    return query.replace("?", "%s") if is_pg else query
+def get_connection():
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
@@ -92,126 +32,88 @@ def hash_password(password: str, salt: str | None = None) -> str:
 
 def verify_password(password: str, stored_hash: str) -> bool:
     try:
-        salt, _ = stored_hash.split("$", 1)
+        salt, expected_hex = stored_hash.split("$", 1)
     except ValueError:
         return False
     candidate = hash_password(password, salt)
     return hmac.compare_digest(candidate, stored_hash)
 
 
-def _seed_user_workspace(cur, is_pg: bool, user_id: int):
-    if is_pg:
-        cur.execute(
-            """
-            INSERT INTO bengkel_config (
-                user_id, va, work_start, work_end, tariff,
-                pekerja, kompor, pompa, oven, upah, bahan
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (user_id) DO UPDATE SET
-                va = EXCLUDED.va,
-                work_start = EXCLUDED.work_start,
-                work_end = EXCLUDED.work_end,
-                tariff = EXCLUDED.tariff,
-                pekerja = EXCLUDED.pekerja,
-                kompor = EXCLUDED.kompor,
-                pompa = EXCLUDED.pompa,
-                oven = EXCLUDED.oven,
-                upah = EXCLUDED.upah,
-                bahan = EXCLUDED.bahan
-            """,
-            (user_id, 2200, "08:00", "16:00", 1445, 5, 1, 1, 1, 100000, 25000),
-        )
-    else:
-        cur.execute(
-            """
-            INSERT OR REPLACE INTO bengkel_config (
-                user_id, va, work_start, work_end, tariff,
-                pekerja, kompor, pompa, oven, upah, bahan
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (user_id, 2200, "08:00", "16:00", 1445, 5, 1, 1, 1, 100000, 25000),
-        )
+def _seed_user_workspace(conn: sqlite3.Connection, user_id: int, seed_demo: bool = False):
+    """
+    Isi data awal untuk sebuah akun.
+    - Semua akun: pengaturan bengkel dan daftar alat bawaan.
+    - Hanya akun demo (seed_demo=True): pesanan dan riwayat tagihan contoh.
+    Akun baru dimulai dengan pesanan dan riwayat kosong.
+    """
+    conn.execute(
+        """
+        INSERT OR REPLACE INTO bengkel_config (
+            user_id, va, work_start, work_end, tariff,
+            pekerja, kompor, pompa, oven, upah, bahan
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (user_id, 2200, "08:00", "16:00", 1445, 5, 1, 1, 1, 100000, 25000),
+    )
 
     default_tools = [
         ("Kompor Malam Listrik", 800, "Persiapan Malam", "Data Awal"),
         ("Oven Pengering Kain", 1500, "Pengeringan", "Data Awal"),
         ("Pompa Air Pewarnaan", 300, "Pewarnaan", "Data Awal"),
     ]
-    cur.executemany(
-        _sql(
-            """
-            INSERT INTO daftar_alat (user_id, nama, daya, tahap, sumber)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            is_pg,
-        ),
+    conn.executemany(
+        """
+        INSERT INTO daftar_alat (user_id, nama, daya, tahap, sumber)
+        VALUES (?, ?, ?, ?, ?)
+        """,
         [(user_id, *t) for t in default_tools],
     )
 
-    default_orders = [
-        ("ORD-001", "Batik Cap", 80, "potong", (date.today() + timedelta(days=2)).isoformat(), 75000),
-        ("ORD-002", "Batik Tulis", 25, "potong", (date.today() + timedelta(days=3)).isoformat(), 185000),
-    ]
-    cur.executemany(
-        _sql(
+    if seed_demo:
+        default_orders = [
+            ("ORD-001", "Batik Cap", 80, "potong", (date.today() + timedelta(days=2)).isoformat(), 75000),
+            ("ORD-002", "Batik Tulis", 25, "potong", (date.today() + timedelta(days=3)).isoformat(), 185000),
+        ]
+        conn.executemany(
             """
             INSERT INTO pesanan (user_id, kode, jenis, kuantitas, satuan, batas_waktu, harga_jual)
             VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            is_pg,
-        ),
-        [(user_id, *o) for o in default_orders],
-    )
+            [(user_id, *o) for o in default_orders],
+        )
 
-    default_bills = [
-        ("Agustus 2026", 420, 685000, 510000, 0),
-        ("September 2026", 465, 740000, 535000, 0),
-        ("Oktober 2026", 510, 810000, 575000, 0),
-        ("November 2026", 540, 855000, 590000, 0),
-    ]
-    cur.executemany(
-        _sql(
+        default_bills = [
+            ("Agustus 2026", 420, 685000, 510000, 0),
+            ("September 2026", 465, 740000, 535000, 0),
+            ("Oktober 2026", 510, 810000, 575000, 0),
+            ("November 2026", 540, 855000, 590000, 0),
+        ]
+        conn.executemany(
             """
             INSERT INTO riwayat_tagihan (
                 user_id, bulan, produksi_potong, tagihan_sebelum, tagihan_sesudah, listrik_padam
             ) VALUES (?, ?, ?, ?, ?, ?)
             """,
-            is_pg,
-        ),
-        [(user_id, *b) for b in default_bills],
-    )
+            [(user_id, *b) for b in default_bills],
+        )
 
 
 def init_db():
-    global _INITIALIZED
-    if _INITIALIZED:
-        return
-
-    with get_cursor() as (cur, is_pg):
-        id_col = "SERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
-        statements = [
-            f"""
+    with get_connection() as conn:
+        conn.executescript(
+            """
             CREATE TABLE IF NOT EXISTS users (
-                id {id_col},
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE,
                 nama_bengkel TEXT NOT NULL,
                 nama_pemilik TEXT NOT NULL,
                 no_wa TEXT DEFAULT '',
                 password_hash TEXT NOT NULL,
                 created_at TEXT NOT NULL
-            )
-            """,
-            f"""
-            CREATE TABLE IF NOT EXISTS login_history (
-                id {id_col},
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                username TEXT NOT NULL,
-                login_at TEXT NOT NULL
-            )
-            """,
-            """
+            );
+
             CREATE TABLE IF NOT EXISTS bengkel_config (
-                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                user_id INTEGER PRIMARY KEY,
                 va INTEGER NOT NULL DEFAULT 2200,
                 work_start TEXT NOT NULL DEFAULT '08:00',
                 work_end TEXT NOT NULL DEFAULT '16:00',
@@ -221,72 +123,65 @@ def init_db():
                 pompa INTEGER NOT NULL DEFAULT 1,
                 oven INTEGER NOT NULL DEFAULT 1,
                 upah INTEGER NOT NULL DEFAULT 100000,
-                bahan INTEGER NOT NULL DEFAULT 25000
-            )
-            """,
-            f"""
+                bahan INTEGER NOT NULL DEFAULT 25000,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS pesanan (
-                id {id_col},
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
                 kode TEXT NOT NULL,
                 jenis TEXT NOT NULL,
                 kuantitas INTEGER NOT NULL,
                 satuan TEXT NOT NULL DEFAULT 'potong',
                 batas_waktu TEXT NOT NULL,
-                harga_jual INTEGER NOT NULL
-            )
-            """,
-            f"""
+                harga_jual INTEGER NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS daftar_alat (
-                id {id_col},
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
                 nama TEXT NOT NULL,
                 daya INTEGER NOT NULL,
                 tahap TEXT NOT NULL,
-                sumber TEXT NOT NULL
-            )
-            """,
-            f"""
+                sumber TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
             CREATE TABLE IF NOT EXISTS riwayat_tagihan (
-                id {id_col},
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
                 bulan TEXT NOT NULL,
                 produksi_potong INTEGER NOT NULL,
                 tagihan_sebelum INTEGER NOT NULL,
                 tagihan_sesudah INTEGER NOT NULL,
-                listrik_padam INTEGER NOT NULL DEFAULT 0
-            )
-            """,
-        ]
+                listrik_padam INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            """
+        )
 
-        for stmt in statements:
-            cur.execute(stmt)
-
-        cur.execute(_sql("SELECT id FROM users WHERE username = ?", is_pg), ("demo",))
-        existing_demo = cur.fetchone()
+        # Buat akun demo bawaan jika belum ada (hanya akun ini yang diisi data contoh)
+        existing_demo = conn.execute(
+            "SELECT id FROM users WHERE username = ?", ("demo",)
+        ).fetchone()
         if existing_demo is None:
-            now_str = datetime.now().isoformat(timespec="seconds")
-            if is_pg:
-                cur.execute(
-                    """
-                    INSERT INTO users (username, nama_bengkel, nama_pemilik, no_wa, password_hash, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
-                    """,
-                    ("demo", "Bengkel Batik Kauman", "Pengelola Bengkel", "081234567890", hash_password("maeco123"), now_str),
-                )
-                demo_id = cur.fetchone()["id"]
-            else:
-                cur.execute(
-                    """
-                    INSERT INTO users (username, nama_bengkel, nama_pemilik, no_wa, password_hash, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    ("demo", "Bengkel Batik Kauman", "Pengelola Bengkel", "081234567890", hash_password("maeco123"), now_str),
-                )
-                demo_id = cur.lastrowid
-            _seed_user_workspace(cur, is_pg, demo_id)
-
-    _INITIALIZED = True
+            cur = conn.execute(
+                """
+                INSERT INTO users (username, nama_bengkel, nama_pemilik, no_wa, password_hash, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "demo",
+                    "Bengkel Batik Kauman",
+                    "Pengelola Bengkel",
+                    "081234567890",
+                    hash_password("maeco123"),
+                    datetime.now().isoformat(timespec="seconds"),
+                ),
+            )
+            _seed_user_workspace(conn, cur.lastrowid, seed_demo=True)
 
 
 def register_user(
@@ -314,46 +209,34 @@ def register_user(
     if len(password) < 6:
         return False, None, "Kata sandi minimal terdiri dari 6 karakter."
 
-    with get_cursor() as (cur, is_pg):
-        cur.execute(_sql("SELECT id FROM users WHERE username = ?", is_pg), (clean_user,))
-        if cur.fetchone() is not None:
+    with get_connection() as conn:
+        exists = conn.execute(
+            "SELECT id FROM users WHERE username = ?", (clean_user,)
+        ).fetchone()
+        if exists is not None:
             return False, None, f"Username '{clean_user}' sudah terdaftar. Gunakan username lain."
 
-        now_str = datetime.now().isoformat(timespec="seconds")
-        if is_pg:
-            cur.execute(
-                """
-                INSERT INTO users (username, nama_bengkel, nama_pemilik, no_wa, password_hash, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s) RETURNING id
-                """,
-                (clean_user, clean_bengkel, clean_pemilik, clean_wa, hash_password(password), now_str),
-            )
-            new_id = cur.fetchone()["id"]
-        else:
-            cur.execute(
-                """
-                INSERT INTO users (username, nama_bengkel, nama_pemilik, no_wa, password_hash, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (clean_user, clean_bengkel, clean_pemilik, clean_wa, hash_password(password), now_str),
-            )
-            new_id = cur.lastrowid
-
-        _seed_user_workspace(cur, is_pg, new_id)
-
-        cur.execute(
-            _sql("INSERT INTO login_history (user_id, username, login_at) VALUES (?, ?, ?)", is_pg),
-            (new_id, clean_user, now_str),
-        )
-
-        cur.execute(
-            _sql(
-                "SELECT id, username, nama_bengkel, nama_pemilik, no_wa, created_at FROM users WHERE id = ?",
-                is_pg,
+        cur = conn.execute(
+            """
+            INSERT INTO users (username, nama_bengkel, nama_pemilik, no_wa, password_hash, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                clean_user,
+                clean_bengkel,
+                clean_pemilik,
+                clean_wa,
+                hash_password(password),
+                datetime.now().isoformat(timespec="seconds"),
             ),
-            (new_id,),
         )
-        row = cur.fetchone()
+        new_id = cur.lastrowid
+        _seed_user_workspace(conn, new_id)
+
+        row = conn.execute(
+            "SELECT id, username, nama_bengkel, nama_pemilik, no_wa, created_at FROM users WHERE id = ?",
+            (new_id,),
+        ).fetchone()
 
     return True, dict(row), "Pendaftaran akun bengkel berhasil!"
 
@@ -363,17 +246,13 @@ def authenticate_user(username: str, password: str):
     if not clean_user or not password:
         return False, None, "Masukkan username dan kata sandi Anda."
 
-    with get_cursor() as (cur, is_pg):
-        cur.execute(_sql("SELECT * FROM users WHERE username = ?", is_pg), (clean_user,))
-        row = cur.fetchone()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (clean_user,)
+        ).fetchone()
 
-        if row is None or not verify_password(password, row["password_hash"]):
-            return False, None, "Username atau kata sandi tidak sesuai."
-
-        cur.execute(
-            _sql("INSERT INTO login_history (user_id, username, login_at) VALUES (?, ?, ?)", is_pg),
-            (row["id"], row["username"], datetime.now().isoformat(timespec="seconds")),
-        )
+    if row is None or not verify_password(password, row["password_hash"]):
+        return False, None, "Username atau kata sandi tidak sesuai."
 
     user_data = {
         "id": row["id"],
@@ -395,14 +274,16 @@ def _parse_time_str(t_str: str, fallback: time) -> time:
 
 
 def load_user_workspace(user_id: int) -> dict:
-    with get_cursor() as (cur, is_pg):
-        cur.execute(_sql("SELECT * FROM bengkel_config WHERE user_id = ?", is_pg), (user_id,))
-        cfg_row = cur.fetchone()
+    with get_connection() as conn:
+        cfg_row = conn.execute(
+            "SELECT * FROM bengkel_config WHERE user_id = ?", (user_id,)
+        ).fetchone()
 
         if cfg_row is None:
-            _seed_user_workspace(cur, is_pg, user_id)
-            cur.execute(_sql("SELECT * FROM bengkel_config WHERE user_id = ?", is_pg), (user_id,))
-            cfg_row = cur.fetchone()
+            _seed_user_workspace(conn, user_id)
+            cfg_row = conn.execute(
+                "SELECT * FROM bengkel_config WHERE user_id = ?", (user_id,)
+            ).fetchone()
 
         bengkel = {
             "va": int(cfg_row["va"]),
@@ -417,14 +298,10 @@ def load_user_workspace(user_id: int) -> dict:
             "bahan": int(cfg_row["bahan"]),
         }
 
-        cur.execute(
-            _sql(
-                "SELECT kode, jenis, kuantitas, satuan, batas_waktu, harga_jual FROM pesanan WHERE user_id = ? ORDER BY id ASC",
-                is_pg,
-            ),
+        order_rows = conn.execute(
+            "SELECT kode, jenis, kuantitas, satuan, batas_waktu, harga_jual FROM pesanan WHERE user_id = ? ORDER BY id ASC",
             (user_id,),
-        )
-        order_rows = cur.fetchall()
+        ).fetchall()
 
         if order_rows:
             pesanan_df = pd.DataFrame(
@@ -445,11 +322,10 @@ def load_user_workspace(user_id: int) -> dict:
                 columns=["Kode", "Jenis", "Kuantitas", "Satuan", "Batas Waktu", "Harga Jual"]
             )
 
-        cur.execute(
-            _sql("SELECT nama, daya, tahap, sumber FROM daftar_alat WHERE user_id = ? ORDER BY id ASC", is_pg),
+        tool_rows = conn.execute(
+            "SELECT nama, daya, tahap, sumber FROM daftar_alat WHERE user_id = ? ORDER BY id ASC",
             (user_id,),
-        )
-        tool_rows = cur.fetchall()
+        ).fetchall()
         daftar_alat = [
             {
                 "nama": r["nama"],
@@ -460,17 +336,13 @@ def load_user_workspace(user_id: int) -> dict:
             for r in tool_rows
         ]
 
-        cur.execute(
-            _sql(
-                """
-                SELECT bulan, produksi_potong, tagihan_sebelum, tagihan_sesudah, listrik_padam
-                FROM riwayat_tagihan WHERE user_id = ? ORDER BY id ASC
-                """,
-                is_pg,
-            ),
+        bill_rows = conn.execute(
+            """
+            SELECT bulan, produksi_potong, tagihan_sebelum, tagihan_sesudah, listrik_padam
+            FROM riwayat_tagihan WHERE user_id = ? ORDER BY id ASC
+            """,
             (user_id,),
-        )
-        bill_rows = cur.fetchall()
+        ).fetchall()
 
         if bill_rows:
             riwayat_df = pd.DataFrame(
@@ -505,8 +377,8 @@ def load_user_workspace(user_id: int) -> dict:
 
 
 def save_pesanan(user_id: int, df_pesanan: pd.DataFrame):
-    with get_cursor() as (cur, is_pg):
-        cur.execute(_sql("DELETE FROM pesanan WHERE user_id = ?", is_pg), (user_id,))
+    with get_connection() as conn:
+        conn.execute("DELETE FROM pesanan WHERE user_id = ?", (user_id,))
         if df_pesanan is not None and not df_pesanan.empty:
             rows = []
             for _, r in df_pesanan.iterrows():
@@ -523,30 +395,24 @@ def save_pesanan(user_id: int, df_pesanan: pd.DataFrame):
                         int(r["Harga Jual"]),
                     )
                 )
-            cur.executemany(
-                _sql(
-                    """
-                    INSERT INTO pesanan (user_id, kode, jenis, kuantitas, satuan, batas_waktu, harga_jual)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    is_pg,
-                ),
+            conn.executemany(
+                """
+                INSERT INTO pesanan (user_id, kode, jenis, kuantitas, satuan, batas_waktu, harga_jual)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
                 rows,
             )
 
 
 def save_daftar_alat(user_id: int, daftar_alat: list[dict]):
-    with get_cursor() as (cur, is_pg):
-        cur.execute(_sql("DELETE FROM daftar_alat WHERE user_id = ?", is_pg), (user_id,))
+    with get_connection() as conn:
+        conn.execute("DELETE FROM daftar_alat WHERE user_id = ?", (user_id,))
         if daftar_alat:
-            cur.executemany(
-                _sql(
-                    """
-                    INSERT INTO daftar_alat (user_id, nama, daya, tahap, sumber)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    is_pg,
-                ),
+            conn.executemany(
+                """
+                INSERT INTO daftar_alat (user_id, nama, daya, tahap, sumber)
+                VALUES (?, ?, ?, ?, ?)
+                """,
                 [
                     (
                         user_id,
@@ -563,56 +429,33 @@ def save_daftar_alat(user_id: int, daftar_alat: list[dict]):
 def save_bengkel_config(user_id: int, cfg: dict):
     ws = cfg["work_start"].strftime("%H:%M") if hasattr(cfg["work_start"], "strftime") else str(cfg["work_start"])
     we = cfg["work_end"].strftime("%H:%M") if hasattr(cfg["work_end"], "strftime") else str(cfg["work_end"])
-    params = (
-        user_id,
-        int(cfg["va"]),
-        ws,
-        we,
-        int(cfg["tariff"]),
-        int(cfg["pekerja"]),
-        int(cfg["kompor"]),
-        int(cfg["pompa"]),
-        int(cfg["oven"]),
-        int(cfg["upah"]),
-        int(cfg["bahan"]),
-    )
-    with get_cursor() as (cur, is_pg):
-        if is_pg:
-            cur.execute(
-                """
-                INSERT INTO bengkel_config (
-                    user_id, va, work_start, work_end, tariff,
-                    pekerja, kompor, pompa, oven, upah, bahan
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                ON CONFLICT (user_id) DO UPDATE SET
-                    va = EXCLUDED.va,
-                    work_start = EXCLUDED.work_start,
-                    work_end = EXCLUDED.work_end,
-                    tariff = EXCLUDED.tariff,
-                    pekerja = EXCLUDED.pekerja,
-                    kompor = EXCLUDED.kompor,
-                    pompa = EXCLUDED.pompa,
-                    oven = EXCLUDED.oven,
-                    upah = EXCLUDED.upah,
-                    bahan = EXCLUDED.bahan
-                """,
-                params,
-            )
-        else:
-            cur.execute(
-                """
-                INSERT OR REPLACE INTO bengkel_config (
-                    user_id, va, work_start, work_end, tariff,
-                    pekerja, kompor, pompa, oven, upah, bahan
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                params,
-            )
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO bengkel_config (
+                user_id, va, work_start, work_end, tariff,
+                pekerja, kompor, pompa, oven, upah, bahan
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                int(cfg["va"]),
+                ws,
+                we,
+                int(cfg["tariff"]),
+                int(cfg["pekerja"]),
+                int(cfg["kompor"]),
+                int(cfg["pompa"]),
+                int(cfg["oven"]),
+                int(cfg["upah"]),
+                int(cfg["bahan"]),
+            ),
+        )
 
 
 def save_riwayat_tagihan(user_id: int, df_riwayat: pd.DataFrame):
-    with get_cursor() as (cur, is_pg):
-        cur.execute(_sql("DELETE FROM riwayat_tagihan WHERE user_id = ?", is_pg), (user_id,))
+    with get_connection() as conn:
+        conn.execute("DELETE FROM riwayat_tagihan WHERE user_id = ?", (user_id,))
         if df_riwayat is not None and not df_riwayat.empty:
             rows = [
                 (
@@ -625,15 +468,12 @@ def save_riwayat_tagihan(user_id: int, df_riwayat: pd.DataFrame):
                 )
                 for _, r in df_riwayat.iterrows()
             ]
-            cur.executemany(
-                _sql(
-                    """
-                    INSERT INTO riwayat_tagihan (
-                        user_id, bulan, produksi_potong, tagihan_sebelum, tagihan_sesudah, listrik_padam
-                    ) VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    is_pg,
-                ),
+            conn.executemany(
+                """
+                INSERT INTO riwayat_tagihan (
+                    user_id, bulan, produksi_potong, tagihan_sebelum, tagihan_sesudah, listrik_padam
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
                 rows,
             )
 
@@ -645,15 +485,12 @@ def update_user_profile(user_id: int, nama_bengkel: str, nama_pemilik: str, no_w
     if not clean_bengkel or not clean_pemilik:
         return False, "Nama bengkel dan nama pemilik tidak boleh kosong."
 
-    with get_cursor() as (cur, is_pg):
-        cur.execute(
-            _sql(
-                """
-                UPDATE users SET nama_bengkel = ?, nama_pemilik = ?, no_wa = ?
-                WHERE id = ?
-                """,
-                is_pg,
-            ),
+    with get_connection() as conn:
+        conn.execute(
+            """
+            UPDATE users SET nama_bengkel = ?, nama_pemilik = ?, no_wa = ?
+            WHERE id = ?
+            """,
             (clean_bengkel, clean_pemilik, clean_wa, user_id),
         )
     return True, "Profil akun bengkel berhasil diperbarui."
@@ -663,14 +500,15 @@ def update_user_password(user_id: int, old_password: str, new_password: str):
     if len(new_password) < 6:
         return False, "Kata sandi baru minimal terdiri dari 6 karakter."
 
-    with get_cursor() as (cur, is_pg):
-        cur.execute(_sql("SELECT password_hash FROM users WHERE id = ?", is_pg), (user_id,))
-        row = cur.fetchone()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT password_hash FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
         if row is None or not verify_password(old_password, row["password_hash"]):
             return False, "Kata sandi lama tidak sesuai."
 
-        cur.execute(
-            _sql("UPDATE users SET password_hash = ? WHERE id = ?", is_pg),
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
             (hash_password(new_password), user_id),
         )
     return True, "Kata sandi berhasil diperbarui."
