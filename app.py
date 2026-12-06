@@ -975,21 +975,17 @@ elif page == "Jadwal":
 elif page == "Riwayat":
 
     df_riwayat = st.session_state.riwayat_tagihan.copy()
-    if economics["Biaya Listrik"] > 0:
-        estimasi_sebelum_bulan_ini = int(economics["Biaya Listrik"] * 22 * 1.38)
-        estimasi_sesudah_bulan_ini = int(economics["Biaya Listrik"] * 22)
-        baris_desember = pd.DataFrame([{
-            "Bulan": "Desember 2026 (Berjalan)",
-            "Produksi (Potong)": int(economics["Total Unit"] * 20),
-            "Tagihan Sebelum (Rp)": estimasi_sebelum_bulan_ini,
-            "Tagihan Sesudah (Rp)": estimasi_sesudah_bulan_ini,
-            "Listrik Padam": 0
-        }])
-        df_gabung = pd.concat([df_riwayat, baris_desember], ignore_index=True)
-    else:
-        df_gabung = df_riwayat
+    df_gabung = df_riwayat.copy()
+
+    if df_gabung.empty:
+        df_gabung = pd.DataFrame(columns=[
+            "Bulan", "Produksi (Potong)", "Tagihan Sebelum (Rp)",
+            "Tagihan Sesudah (Rp)", "Listrik Padam"
+        ])
 
     df_gabung["Penghematan (Rp)"] = df_gabung["Tagihan Sebelum (Rp)"] - df_gabung["Tagihan Sesudah (Rp)"]
+
+
     total_hemat = int(df_gabung["Penghematan (Rp)"].sum()) if not df_gabung.empty else 0
     total_sebelum = int(df_gabung["Tagihan Sebelum (Rp)"].sum()) if not df_gabung.empty else 0
     rata_hemat_pct = round((total_hemat / total_sebelum) * 100) if total_sebelum > 0 else 0
@@ -1030,41 +1026,47 @@ elif page == "Riwayat":
             unsafe_allow_html=True
         )
 
-    # Grafik Perbandingan Tagihan Bulanan
-    st.markdown('<div class="clean-card"><div class="card-title">Grafik Perbandingan Tagihan Listrik Bulanan</div>', unsafe_allow_html=True)
-    fig_bill = go.Figure()
-    fig_bill.add_trace(go.Bar(
-        x=df_gabung["Bulan"],
-        y=df_gabung["Tagihan Sebelum (Rp)"],
-        name="Sebelum Menggunakan MAECO",
-        marker_color="#CBD5E1"
-    ))
-    fig_bill.add_trace(go.Bar(
-        x=df_gabung["Bulan"],
-        y=df_gabung["Tagihan Sesudah (Rp)"],
-        name="Sesudah Menggunakan MAECO",
-        marker_color="#146C3B"
-    ))
-    fig_bill.update_layout(
-        barmode="group",
-        template="plotly_white",
-        height=280,
-        margin=dict(l=5, r=5, t=15, b=5),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-        yaxis_title="Rupiah (Rp)",
-        xaxis_title=""
-    )
-    st.plotly_chart(fig_bill, use_container_width=True)
-    st.markdown("</div>", unsafe_allow_html=True)
+    if df_gabung.empty:
+        st.info(
+            "Belum ada riwayat tagihan. Catat tagihan listrik bulan pertama Anda "
+            "pada formulir di bawah, lalu grafik dan penghematan akan muncul di sini."
+        )
+    else:
+        # Grafik Perbandingan Tagihan Bulanan
+        st.markdown('<div class="clean-card"><div class="card-title">Grafik Perbandingan Tagihan Listrik Bulanan</div>', unsafe_allow_html=True)
+        fig_bill = go.Figure()
+        fig_bill.add_trace(go.Bar(
+            x=df_gabung["Bulan"],
+            y=df_gabung["Tagihan Sebelum (Rp)"],
+            name="Sebelum Menggunakan MAECO",
+            marker_color="#CBD5E1"
+        ))
+        fig_bill.add_trace(go.Bar(
+            x=df_gabung["Bulan"],
+            y=df_gabung["Tagihan Sesudah (Rp)"],
+            name="Sesudah Menggunakan MAECO",
+            marker_color="#146C3B"
+        ))
+        fig_bill.update_layout(
+            barmode="group",
+            template="plotly_white",
+            height=280,
+            margin=dict(l=5, r=5, t=15, b=5),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+            yaxis_title="Rupiah (Rp)",
+            xaxis_title=""
+        )
+        st.plotly_chart(fig_bill, use_container_width=True)
+        st.markdown("</div>", unsafe_allow_html=True)
 
-    # Tabel Riwayat Lengkap
-    st.markdown('<div class="clean-card"><div class="card-title">Rincian Riwayat Tagihan dan Penghematan</div>', unsafe_allow_html=True)
-    st.dataframe(
-        df_gabung[["Bulan", "Produksi (Potong)", "Tagihan Sebelum (Rp)", "Tagihan Sesudah (Rp)", "Penghematan (Rp)", "Listrik Padam"]],
-        use_container_width=True,
-        hide_index=True
-    )
-    st.markdown("</div>", unsafe_allow_html=True)
+        # Tabel Riwayat Lengkap
+        st.markdown('<div class="clean-card"><div class="card-title">Rincian Riwayat Tagihan dan Penghematan</div>', unsafe_allow_html=True)
+        st.dataframe(
+            df_gabung[["Bulan", "Produksi (Potong)", "Tagihan Sebelum (Rp)", "Tagihan Sesudah (Rp)", "Penghematan (Rp)", "Listrik Padam"]],
+            use_container_width=True,
+            hide_index=True
+        )
+        st.markdown("</div>", unsafe_allow_html=True)
 
     # Form Catat Tagihan Bulan Baru
     st.markdown('<div class="clean-card"><div class="card-title">Catat Tagihan Listrik Bulanan Baru</div>', unsafe_allow_html=True)
