@@ -858,10 +858,6 @@ elif page == "Jadwal":
             components.html(
                 f"""
                 <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; margin-top: 6px;">
-                    <div style="font-size:12.5px; font-weight:700; color:#334155; margin-bottom:6px;">
-                        Pilih Jenis Nada Alarm
-                    </div>
-
                     <div style="display: flex; gap: 8px;">
                         <button id="btn-alarm" onclick="bunyikanAlarm('Pengujian suara alarm bengkel')" style="
                             flex: 2;
@@ -987,9 +983,8 @@ elif page == "Jadwal":
                 setInterval(cekJadwalWIB, 5000);
                 </script>
                 """,
-                height=115
+                height=92
             )
-
             ics_data = buat_berkas_kalender_alarm(result)
             st.download_button(
                 "Unduh Pengingat Alarm ke Kalender Ponsel",
@@ -1000,8 +995,7 @@ elif page == "Jadwal":
             )
         st.markdown("</div>", unsafe_allow_html=True)
 
-        # Fitur Cetak Kartu Kerja Harian
-        # Fitur Cetak Kartu Kerja Harian
+       # Fitur Cetak Kartu Kerja Harian
         st.markdown(
             """
             <div class="clean-card">
@@ -1065,26 +1059,6 @@ elif page == "Jadwal":
             "text/html",
             use_container_width=True
         )
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        html_kartu = buat_html_kartu_cetak(result, economics, logo_b64, current_user["nama_bengkel"])
-        c_print1, c_print2 = st.columns(2)
-        with c_print1:
-            st.download_button(
-                "Unduh Kartu Kerja Siap Cetak",
-                html_kartu.encode("utf-8"),
-                f"kartu_kerja_maeco_{date.today().strftime('%Y%m%d')}.html",
-                "text/html",
-                use_container_width=True
-            )
-        with c_print2:
-            st.download_button(
-                "Unduh Tabel Jadwal (CSV)",
-                result.to_csv(index=False).encode("utf-8-sig"),
-                f"jadwal_maeco_{date.today().strftime('%Y%m%d')}.csv",
-                "text/csv",
-                use_container_width=True
-            )
         st.markdown("</div>", unsafe_allow_html=True)
 
     # Pemeriksaan Kendala Operasional
