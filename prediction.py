@@ -115,6 +115,22 @@ def ekstrak_pesanan_dari_teks(teks):
     teks_norm = _konversi_kata_bilangan(teks)
     hasil = []
 
+    # Deteksi tenggat waktu (contoh: "3 hari lagi" atau "deadline 3 hari")
+    deadline_days = 2
+    m_hari = re.search(r"(\d+)\s*hari", teks_norm)
+    if m_hari:
+        deadline_days = max(1, int(m_hari.group(1)))
+
+    # Deteksi harga jual per potong (contoh: "harga 75 ribu" atau "harga 75000")
+    custom_price = None
+    m_harga = re.search(r"harga(?:\s+jual)?(?:\s+per\s+potong)?\s*(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(ribu|rb)?", teks_norm)
+    if m_harga:
+        angka_str = m_harga.group(1).replace(".", "").replace(",", "")
+        angka_val = int(angka_str)
+        if m_harga.group(2):
+            angka_val *= 1000
+        custom_price = angka_val
+
     pola = [
         (r"(\d+)\s*(?:potong|lembar|kain|meter)?\s*batik\s*cap", "Batik Cap", 75000),
         (r"(\d+)\s*(?:potong|lembar|kain|meter)?\s*batik\s*tulis", "Batik Tulis", 185000),
@@ -130,7 +146,8 @@ def ekstrak_pesanan_dari_teks(teks):
                     "Jenis": jenis,
                     "Kuantitas": qty,
                     "Satuan": "meter" if "meter" in teks_norm else "potong",
-                    "Harga Jual": default_price
+                    "Harga Jual": custom_price if custom_price is not None else default_price,
+                    "Deadline Hari": deadline_days
                 })
 
     return hasil
