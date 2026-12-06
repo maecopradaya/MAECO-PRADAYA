@@ -656,10 +656,10 @@ elif page == "Pesanan":
     teks_pesanan = st.text_input(
         "Hasil transkripsi suara atau ketik pesan pesanan:",
         value=st.session_state.transkrip_suara,
-        placeholder="Masukkan atau Upload Suara"
+        placeholder="Contoh: Pesan 45 potong batik cap harga jual per potong 80 ribu deadline 3 hari lagi"
     )
     st.session_state.transkrip_suara = teks_pesanan
-
+    
     if st.button("Masukkan ke Daftar Pesanan", type="primary", use_container_width=True):
         parsed = ekstrak_pesanan_dari_teks(teks_pesanan)
         if not parsed:
