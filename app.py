@@ -204,7 +204,7 @@ if "pesan_jadwal" not in st.session_state:
     st.session_state.pesan_jadwal = ""
 
 if "transkrip_suara" not in st.session_state:
-    st.session_state.transkrip_suara = "Pesan 40 potong batik cap dan 15 potong batik tulis"
+    st.session_state.transkrip_suara = ""
 
 if "alarm_aktif" not in st.session_state:
     st.session_state.alarm_aktif = True
@@ -639,12 +639,8 @@ elif page == "Pesanan":
             label_visibility="visible"
         )
 
-    s1, s2 = st.columns(2)
-    if s1.button("Contoh Suara 1: Pesan 45 Batik Cap", use_container_width=True):
-        st.session_state.transkrip_suara = "Pesan empat puluh lima potong batik cap untuk dikirim dua hari lagi"
-        st.rerun()
-    if s2.button("Contoh Suara 2: Pesan 20 Batik Tulis", use_container_width=True):
-        st.session_state.transkrip_suara = "Tambah pesanan dua puluh potong batik tulis dan tiga puluh potong sablon"
+    if st.button("Contoh Suara: 45 Potong Batik Cap, Harga 80 Ribu, tenggat 3 Hari", use_container_width=True):
+        st.session_state.transkrip_suara = "Pesan 45 potong batik cap harga jual per potong 80 ribu tenggat 3 hari lagi"
         st.rerun()
 
     if rekaman_suara is not None or berkas_suara is not None:
@@ -652,21 +648,22 @@ elif page == "Pesanan":
         nama_audio = getattr(sumber_audio, "name", "rekaman_suara.wav")
         st.audio(sumber_audio)
         if "tulis" in nama_audio.lower():
-            st.session_state.transkrip_suara = "Pesan dua puluh lima potong batik tulis"
+            st.session_state.transkrip_suara = "Pesan 25 potong batik tulis harga jual per potong 185 ribu tenggat 4 hari lagi"
         elif "sablon" in nama_audio.lower():
-            st.session_state.transkrip_suara = "Pesan lima puluh potong sablon"
+            st.session_state.transkrip_suara = "Pesan 50 potong sablon harga jual per potong 55 ribu tenggat 2 hari lagi"
         st.info("Berkas suara berhasil diterima. Periksa hasil transkripsi di bawah ini sebelum menyimpan.")
 
     teks_pesanan = st.text_input(
         "Hasil transkripsi suara atau ketik pesan pesanan:",
-        value=st.session_state.transkrip_suara
+        value=st.session_state.transkrip_suara,
+        placeholder="Masukkan atau Upload Suara"
     )
     st.session_state.transkrip_suara = teks_pesanan
 
     if st.button("Masukkan ke Daftar Pesanan", type="primary", use_container_width=True):
         parsed = ekstrak_pesanan_dari_teks(teks_pesanan)
         if not parsed:
-            st.warning("Sebutkan jumlah dan jenis batik, contoh: '40 potong batik cap'.")
+            st.warning("Sebutkan jumlah, jenis batik, harga, dan tenggat, contoh: '45 potong batik cap harga 80 ribu tenggat 3 hari'.")
         else:
             new_rows = []
             idx_base = len(st.session_state.pesanan)
@@ -682,47 +679,74 @@ elif page == "Pesanan":
                     "Jenis": item["Jenis"],
                     "Kuantitas": item["Kuantitas"],
                     "Satuan": item["Satuan"],
-                    "Batas Waktu": date.today() + timedelta(days=2),
+                    "Batas Waktu": date.today() + timedelta(days=int(item.get("tenggat Hari", 2))),
                     "Harga Jual": item["Harga Jual"]
                 })
             st.session_state.pesanan = pd.concat([st.session_state.pesanan, pd.DataFrame(new_rows)], ignore_index=True)
             save_pesanan(current_user["id"], st.session_state.pesanan)
             st.session_state.hasil_jadwal = None
+            st.session_state.transkrip_suara = ""
             st.success(f"Sebanyak {len(new_rows)} pesanan berhasil ditambahkan dan disimpan ke database.")
             st.rerun()
     st.markdown("</div>", unsafe_allow_html=True)
 
-    # Formulir Tambah Pesanan Manual
-    st.markdown('<div class="clean-card"><div class="card-title">Tambah Pesanan Secara Manual</div>', unsafe_allow_html=True)
+    # Formulir Tambah Pesanan
+    st.markdown('<div class="clean-card"><div class="card-title">Tambah Pesanan</div>', unsafe_allow_html=True)
     with st.form("form_pesanan", clear_on_submit=True):
         f1, f2 = st.columns(2)
         next_num = len(st.session_state.pesanan) + 1
-        kind = f1.selectbox("Jenis Produk Batik", ["Batik Cap", "Batik Tulis", "Sablon/Printing"])
-        qty = f2.number_input("Jumlah Kain (Potong)", 1, 10000, 50)
+        kind = f1.selectbox(
+            "Jenis Produk Batik",
+            ["Batik Cap", "Batik Tulis", "Sablon/Printing"],
+            index=None,
+            placeholder="Input jenis"
+        )
+        qty = f2.number_input(
+            "Jumlah Kain (Potong)",
+            min_value=1,
+            max_value=10000,
+            value=None,
+            step=1,
+            placeholder="Input jumlah"
+        )
 
         f3, f4 = st.columns(2)
-        price = f3.number_input("Harga Jual per Potong (Rp)", 0, 50000000, 75000, 5000)
-        deadline = f4.date_input("Batas Waktu Selesai", date.today() + timedelta(days=2))
+        price = f3.number_input(
+            "Harga Jual per Potong (Rp)",
+            min_value=0,
+            max_value=50000000,
+            value=None,
+            step=5000,
+            placeholder="Input harga"
+        )
+        tenggat = f4.date_input(
+            "Batas Waktu Selesai",
+            value=None,
+            format="YYYY/MM/DD"
+        )
 
         if st.form_submit_button("Simpan Pesanan Baru", type="primary", use_container_width=True):
-            existing_codes = st.session_state.pesanan["Kode"].tolist() if not st.session_state.pesanan.empty else []
-            code = f"ORD-{next_num:03d}"
-            while code in existing_codes:
-                next_num += 1
+            if kind is None or qty is None or price is None or tenggat is None:
+                st.warning("Lengkapi seluruh kolom: Input jenis, Input jumlah, Input harga, dan Batas Waktu Selesai.")
+            else:
+                existing_codes = st.session_state.pesanan["Kode"].tolist() if not st.session_state.pesanan.empty else []
                 code = f"ORD-{next_num:03d}"
-            new_row = pd.DataFrame([{
-                "Kode": code,
-                "Jenis": kind,
-                "Kuantitas": int(qty),
-                "Satuan": "potong",
-                "Batas Waktu": deadline,
-                "Harga Jual": int(price)
-            }])
-            st.session_state.pesanan = pd.concat([st.session_state.pesanan, new_row], ignore_index=True)
-            save_pesanan(current_user["id"], st.session_state.pesanan)
-            st.session_state.hasil_jadwal = None
-            st.success("Pesanan baru berhasil disimpan ke database.")
-            st.rerun()
+                while code in existing_codes:
+                    next_num += 1
+                    code = f"ORD-{next_num:03d}"
+                new_row = pd.DataFrame([{
+                    "Kode": code,
+                    "Jenis": kind,
+                    "Kuantitas": int(qty),
+                    "Satuan": "potong",
+                    "Batas Waktu": tenggat,
+                    "Harga Jual": int(price)
+                }])
+                st.session_state.pesanan = pd.concat([st.session_state.pesanan, new_row], ignore_index=True)
+                save_pesanan(current_user["id"], st.session_state.pesanan)
+                st.session_state.hasil_jadwal = None
+                st.success("Pesanan baru berhasil disimpan ke database.")
+                st.rerun()
     st.markdown("</div>", unsafe_allow_html=True)
 
     # Daftar Pesanan Aktif
