@@ -656,7 +656,7 @@ elif page == "Pesanan":
     teks_pesanan = st.text_input(
         "Hasil transkripsi suara atau ketik pesan pesanan:",
         value=st.session_state.transkrip_suara,
-        placeholder="Contoh: Pesan 45 potong batik cap harga jual per potong 80 ribu deadline 3 hari lagi"
+        placeholder="Contoh: Pesan 45 potong batik cap harga jual per potong 80 ribu tenggat 3 hari lagi"
     )
     st.session_state.transkrip_suara = teks_pesanan
     
