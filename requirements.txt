@@ -7,3 +7,4 @@ scikit-learn>=1.4
 Pillow>=10.0
 psycopg2-binary>=2.9
 requests>=2.31
+extra-streamlit-components

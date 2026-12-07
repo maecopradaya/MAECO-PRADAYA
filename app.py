@@ -7,6 +7,7 @@ import streamlit.components.v1 as components
 import pandas as pd
 import plotly.graph_objects as go
 import requests
+import extra_streamlit_components as stx
 
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -15,6 +16,8 @@ from database import (
     init_db,
     register_user,
     authenticate_user,
+    create_session_token,
+    verify_session_token,
     load_user_workspace,
     save_pesanan,
     save_daftar_alat,
@@ -45,6 +48,9 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
+# Cookie manager untuk mempertahankan sesi login setelah halaman di-refresh.
+cookie_manager = stx.CookieManager()
+
 init_db()
 
 css = Path(__file__).with_name("style.css")
@@ -60,6 +66,11 @@ def load_logo_base64():
 
 
 def logout_user():
+    try:
+        cookie_manager.delete("maeco_session")
+    except Exception:
+        pass
+
     for key in [
         "user",
         "loaded_user_id",
@@ -204,6 +215,12 @@ def render_auth_page(logo_b64: str):
                 if submitted_login:
                     ok, user_data, msg = authenticate_user(login_user, login_pass)
                     if ok:
+                        session_token = create_session_token(user_data["id"], expires_days=7)
+                        cookie_manager.set(
+                            "maeco_session",
+                            session_token,
+                            expires_at=datetime.now() + timedelta(days=7),
+                        )
                         st.session_state.user = user_data
                         st.session_state.loaded_user_id = None
                         st.session_state.hasil_jadwal = None
@@ -264,6 +281,12 @@ def render_auth_page(logo_b64: str):
                             reg_user, reg_bengkel, reg_pemilik, reg_wa, reg_pass
                         )
                         if ok:
+                            session_token = create_session_token(user_data["id"], expires_days=7)
+                            cookie_manager.set(
+                                "maeco_session",
+                                session_token,
+                                expires_at=datetime.now() + timedelta(days=7),
+                            )
                             st.session_state.user = user_data
                             st.session_state.loaded_user_id = None
                             st.session_state.hasil_jadwal = None
@@ -278,6 +301,21 @@ def render_auth_page(logo_b64: str):
 
 
 logo_b64 = load_logo_base64()
+
+# Pulihkan akun dari cookie jika session_state hilang (misalnya setelah refresh).
+if st.session_state.get("user") is None:
+    try:
+        saved_token = cookie_manager.get("maeco_session")
+        if saved_token:
+            restored_user = verify_session_token(saved_token)
+            if restored_user:
+                st.session_state.user = restored_user
+                st.session_state.loaded_user_id = None
+            else:
+                cookie_manager.delete("maeco_session")
+    except Exception:
+        # Jika cookie belum tersedia pada render pertama, halaman login tetap ditampilkan.
+        pass
 
 if "user" not in st.session_state or st.session_state.user is None:
     render_auth_page(logo_b64)
@@ -1518,10 +1556,18 @@ elif page == "Bengkel":
             nama_alat_baru = st.text_input("Nama Alat", value=hasil_deteksi["nama"])
             daya_alat_baru = st.number_input("Daya Listrik Alat (Watt)", 50, 10000, int(hasil_deteksi["daya"]), 50)
             tahap_opsi = ["Persiapan Malam", "Pewarnaan", "Pengeringan", "Penyelesaian Akhir", "Persiapan Bahan"]
+           # Menyesuaikan tahap hasil AI dengan pilihan yang tersedia
+            tahap_hasil = hasil_deteksi["tahap"]
+            index_tahap = (
+                tahap_opsi.index(tahap_hasil)
+                if tahap_hasil in tahap_opsi
+                else 0
+            )
+
             tahap_alat_baru = st.selectbox(
                 "Tahap Penggunaan",
                 tahap_opsi,
-                index=tahap_opsi.index(hasil_deteksi["tahap"])
+                index=index_tahap
             )
             if st.button("Simpan Alat ke Daftar Bengkel", type="primary", use_container_width=True):
                 st.session_state.daftar_alat = [

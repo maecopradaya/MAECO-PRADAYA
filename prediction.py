@@ -2,6 +2,9 @@ import re
 import numpy as np
 from PIL import Image
 from sklearn.ensemble import RandomForestRegressor
+import os
+import json
+import requests
 
 JENIS = [
     "Batik Cap",
@@ -154,25 +157,215 @@ def ekstrak_pesanan_dari_teks(teks):
 
 
 def analisis_foto_alat(uploaded_file):
-    nama_berkas = getattr(uploaded_file, "name", "").lower()
-    if "oven" in nama_berkas or "pengering" in nama_berkas:
-        return PROFIL_ALAT_FOTO[1]
-    if "pompa" in nama_berkas or "air" in nama_berkas:
-        return PROFIL_ALAT_FOTO[2]
-    if "setrika" in nama_berkas:
-        return PROFIL_ALAT_FOTO[3]
-    if "kompor" in nama_berkas or "malam" in nama_berkas:
-        return PROFIL_ALAT_FOTO[0]
+    """
+    Membaca foto label alat listrik menggunakan Gemini Vision.
+    """
 
+    import os
+    import json
+    import base64
+    import requests
+    from io import BytesIO
+
+    api_key = os.getenv("GEMINI_API_KEY")
+
+    if not api_key:
+        raise ValueError(
+            "API Key Gemini belum dipasang. "
+            "Atur GEMINI_API_KEY terlebih dahulu."
+        )
+
+    # Samakan dengan model yang berhasil pada test_gemini.py
+    model = "gemini-3.5-flash-lite"
+
+    # Membaca foto
+    uploaded_file.seek(0)
+    image_bytes = uploaded_file.getvalue()
+
+    if not image_bytes:
+        raise ValueError("Foto yang diunggah kosong.")
+
+    # Kompresi gambar, samakan dengan pengujian
     try:
-        gambar = Image.open(uploaded_file).convert("RGB").resize((64, 64))
-        arr = np.array(gambar, dtype=float)
-        kecerahan = float(arr.mean())
-        dominan_merah = float(arr[:, :, 0].mean() - arr[:, :, 2].mean())
-        if kecerahan > 155:
-            return PROFIL_ALAT_FOTO[1]
-        if dominan_merah > 12:
-            return PROFIL_ALAT_FOTO[0]
-        return PROFIL_ALAT_FOTO[2]
+        gambar = Image.open(BytesIO(image_bytes)).convert("RGB")
+        gambar.thumbnail((768, 768))
+
+        buffer = BytesIO()
+        gambar.save(
+            buffer,
+            format="JPEG",
+            quality=65,
+            optimize=True
+        )
+
+        image_bytes = buffer.getvalue()
+
     except Exception:
-        return PROFIL_ALAT_FOTO[0]
+        raise ValueError("Format foto tidak dapat dibaca.")
+
+    image_base64 = base64.b64encode(
+        image_bytes
+    ).decode("utf-8")
+
+    # Instruksi AI
+    prompt = """
+Kamu adalah AI pembaca label spesifikasi alat listrik.
+
+Baca informasi pada label di gambar.
+
+Identifikasi:
+1. Nama alat.
+2. Daya dalam Watt.
+3. Tegangan dalam Volt.
+4. Arus dalam Ampere.
+5. Tahap produksi batik yang sesuai.
+6. Keterangan singkat alat.
+
+Aturan:
+- Gunakan angka yang benar-benar terlihat pada label.
+- Jangan mengarang nilai spesifikasi.
+- Jika nilai tidak terbaca, isi null.
+- Nama alat yang tidak diketahui isi "Alat tidak teridentifikasi".
+- Tegangan dan arus harus berupa angka saja.
+- Daya harus berupa angka saja.
+
+Pilih salah satu tahap berikut:
+Persiapan Malam, Pengecapan, Pencantingan,
+Pewarnaan, Pengeringan, Persiapan Bahan,
+Penyelesaian Akhir.
+
+Balas hanya dengan JSON:
+{
+    "nama": "Nama alat",
+    "daya": 500,
+    "tegangan": 220,
+    "arus": 3.5,
+    "tahap": "Persiapan Malam",
+    "keterangan": "Keterangan alat"
+}
+"""
+
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/"
+        f"models/{model}:generateContent"
+    )
+
+    payload = {
+        "contents": [{
+            "parts": [
+                {"text": prompt},
+                {
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": image_base64
+                    }
+                }
+            ]
+        }],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 300
+        }
+    }
+
+    # Mengirim foto ke Gemini
+    try:
+        response = requests.post(
+            url,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key
+            },
+            json=payload,
+            timeout=(15, 60)
+        )
+
+    except requests.exceptions.Timeout:
+        raise ValueError(
+            "Gemini membutuhkan waktu terlalu lama. "
+            "Silakan coba kembali."
+        )
+
+    except requests.exceptions.ConnectionError:
+        raise ValueError(
+            "Tidak dapat terhubung ke server Gemini. "
+            "Periksa koneksi internet."
+        )
+
+    except requests.exceptions.RequestException as e:
+        raise ValueError(
+            f"Terjadi masalah saat menghubungi Gemini: {str(e)}"
+        )
+
+    if response.status_code != 200:
+        raise ValueError(
+            f"Gagal menghubungi Gemini: {response.text[:500]}"
+        )
+
+    # Mengambil hasil AI
+    try:
+        hasil_api = response.json()
+        teks = hasil_api["candidates"][0]["content"]["parts"][0]["text"]
+        hasil = json.loads(teks)
+
+    except (
+        KeyError,
+        IndexError,
+        TypeError,
+        json.JSONDecodeError
+    ):
+        raise ValueError(
+            "AI tidak berhasil membaca spesifikasi pada foto."
+        )
+
+    # Mengolah angka hasil pembacaan AI
+    def konversi_angka(nilai):
+        if nilai is None:
+            return None
+
+        try:
+            angka = float(str(nilai).replace(",", "."))
+            return angka if angka > 0 else None
+        except (ValueError, TypeError):
+            return None
+
+    nama = str(
+        hasil.get("nama") or "Alat tidak teridentifikasi"
+    ).strip()
+
+    daya = konversi_angka(hasil.get("daya"))
+    tegangan = konversi_angka(hasil.get("tegangan"))
+    arus = konversi_angka(hasil.get("arus"))
+
+    if daya is not None:
+        daya = int(daya) if daya.is_integer() else daya
+
+    tahap_tersedia = [
+        "Persiapan Malam",
+        "Pengecapan",
+        "Pencantingan",
+        "Pewarnaan",
+        "Pengeringan",
+        "Persiapan Bahan",
+        "Penyelesaian Akhir"
+    ]
+
+    tahap_ai = str(
+        hasil.get("tahap") or ""
+    ).strip()
+
+    tahap = (
+        tahap_ai
+        if tahap_ai in tahap_tersedia
+        else "Belum ditentukan"
+    )
+
+    return {
+        "nama": nama,
+        "daya": daya,
+        "tegangan": tegangan,
+        "arus": arus,
+        "tahap": tahap,
+        "keterangan": hasil.get("keterangan")
+        or "Hasil pembacaan AI"
+    }
